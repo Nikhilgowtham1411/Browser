@@ -20,6 +20,19 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.*
 
+private const val SNIFF_JS = """
+(function(){
+ if(window.__stealthSniff)return;window.__stealthSniff=1;
+ function scan(){try{
+  document.querySelectorAll('video,video source').forEach(function(v){
+   var s=v.currentSrc||v.src; if(s&&s.indexOf('http')==0&&window.__stealthMedia)__stealthMedia.found(s);
+  });
+ }catch(e){}}
+ scan(); setInterval(scan,1500);
+ document.addEventListener('play',scan,true);
+})();
+"""
+
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
@@ -33,6 +46,28 @@ class MainActivity : Activity() {
     private var desktopMode = false
     private var mobileUA = ""
     private var pendingDownload: (() -> Unit)? = null
+    private lateinit var fab: TextView
+    private val media = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    private val mediaExt = Regex("\\.(mp4|webm|mkv|mov|m4v|3gp|flv)(\\?|$)", RegexOption.IGNORE_CASE)
+
+    // JS bridge: page reports <video> sources it finds
+    inner class MediaBridge {
+        @JavascriptInterface fun found(url: String?) { if (url != null) addMedia(url) }
+    }
+
+    private fun addMedia(url: String) {
+        if (!url.startsWith("http")) return
+        val isHls = url.contains(".m3u8", true)
+        if (!isHls && !mediaExt.containsMatchIn(url.substringBefore('#'))) return
+        if (AdBlocker.isAd(url)) return
+        if (media.add(url)) runOnUiThread { updateFab() }
+    }
+
+    private fun updateFab() {
+        val n = media.size
+        fab.visibility = if (n > 0 && customView == null) View.VISIBLE else View.GONE
+        fab.text = if (n > 1) "⬇ Video ($n)" else "⬇ Video"
+    }
 
     private val home = "file:///android_asset/home.html"
     private val privacyHeaders = mapOf("DNT" to "1", "Sec-GPC" to "1")
@@ -51,6 +86,8 @@ class MainActivity : Activity() {
         progress = findViewById(R.id.progress)
         shield = findViewById(R.id.btnShield)
         fullscreen = findViewById(R.id.fullscreen)
+        fab = findViewById(R.id.fabVideo)
+        fab.setOnClickListener { showVideoOptions() }
 
         setupWebView()
 
@@ -113,6 +150,7 @@ class MainActivity : Activity() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val u = request.url.toString()
                 if (!request.isForMainFrame && AdBlocker.isAd(u)) return AdBlocker.blockedResponse()
+                if (!request.isForMainFrame) addMedia(u)
                 return null
             }
 
@@ -144,12 +182,14 @@ class MainActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 AdBlocker.pageBlocked.set(0)
+                media.clear(); updateFab()
                 updateShield()
                 if (url != null && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 view.evaluateJavascript(AdBlocker.HIDE_JS, null)
+                view.evaluateJavascript(SNIFF_JS, null)
                 updateShield()
                 if (url != null && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
             }
@@ -164,7 +204,7 @@ class MainActivity : Activity() {
                 progress.visibility = if (p < 100) View.VISIBLE else View.GONE
                 progress.progress = p
                 updateShield()
-                if (p > 30) view.evaluateJavascript(AdBlocker.HIDE_JS, null)
+                if (p > 30) { view.evaluateJavascript(AdBlocker.HIDE_JS, null); view.evaluateJavascript(SNIFF_JS, null) }
             }
 
             // Popups: only allowed when YOU tapped something, and never ad domains
@@ -193,6 +233,7 @@ class MainActivity : Activity() {
                 customView = view; customCallback = callback
                 fullscreen.addView(view)
                 fullscreen.visibility = View.VISIBLE
+                fab.visibility = View.GONE
                 @Suppress("DEPRECATION")
                 window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or
                         View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
@@ -211,6 +252,8 @@ class MainActivity : Activity() {
                 callback.invoke(origin, false, false)
             }
         }
+
+        web.addJavascriptInterface(MediaBridge(), "__stealthMedia")
 
         web.setDownloadListener { url, ua, cd, mime, _ ->
             if (url.startsWith("blob:") || url.startsWith("data:")) {
@@ -363,6 +406,7 @@ class MainActivity : Activity() {
         customCallback = null
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        updateFab()
     }
 
     @Deprecated("Deprecated in Java")
@@ -378,6 +422,94 @@ class MainActivity : Activity() {
         wipe()
         web.destroy()
         super.onDestroy()
+    }
+
+    // ---------------- video downloader ----------------
+
+    private data class Option(val label: String, val url: String, val hls: Boolean, val audio: String?, val quality: String)
+
+    private fun pageTitle(): String {
+        val t = (web.title ?: "video").replace(Regex("[\\\\/:*?\"<>|#&'%]"), " ").replace(Regex("\\s+"), " ").trim()
+        return t.take(80).ifEmpty { "video" }
+    }
+
+    private fun showVideoOptions() {
+        val found = synchronized(media) { media.toList() }
+        if (found.isEmpty()) { toast("Play the video first, then tap again"); return }
+        val title = pageTitle()
+        val ua = web.settings.userAgentString
+        val referer = web.url
+        val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Finding video qualities…").setMessage("Scanning ${found.size} stream(s)").show()
+        Thread {
+            val opts = ArrayList<Option>()
+            val children = HashSet<String>()
+            val probe = DownloadTask(0, "", "", null, ua, null, referer)
+            for (u in found.take(12)) {
+                if (u in children) continue
+                try {
+                    if (u.contains(".m3u8", true)) {
+                        val text = Net.client.newCall(probeReq(probe, u)).execute().use { it.body?.string() ?: "" }
+                        if (Hls.isMaster(text)) {
+                            Hls.parseMaster(u, text).forEach { v ->
+                                children += v.url
+                                val q = if (v.height > 0) "${v.height}p" else "auto"
+                                val mb = if (v.bandwidth > 0) String.format(" • %.1f Mbps", v.bandwidth / 1e6) else ""
+                                opts += Option("🎬 $q$mb  (stream)", v.url, true, v.audioUrl, q)
+                            }
+                        } else if (text.contains("#EXTINF")) {
+                            opts += Option("🎬 Stream video", u, true, null, "")
+                        }
+                    } else {
+                        var size = -1L
+                        try {
+                            Net.client.newCall(probeReq(probe, u, true)).execute().use { r ->
+                                size = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: r.body?.contentLength() ?: -1
+                            }
+                        } catch (_: Exception) {}
+                        val q = Regex("(\\d{3,4})[pP]").find(u)?.groupValues?.get(1)?.let { "${it}p" } ?: ""
+                        val ext = mediaExt.find(u)?.groupValues?.get(1)?.uppercase() ?: "MP4"
+                        val sz = if (size > 0) " • " + DownloadTask.fmtSize(size) else ""
+                        if (size < 0 || size > 300_000) opts += Option("📼 $ext ${q}$sz".replace("  ", " "), u, false, null, q)
+                    }
+                } catch (_: Exception) {}
+            }
+            val finalOpts = opts.filter { it.url !in children || it.hls }.distinctBy { it.url }
+            runOnUiThread {
+                dlg.dismiss()
+                if (isFinishing) return@runOnUiThread
+                if (finalOpts.isEmpty()) {
+                    toast("No downloadable video found. Play the video, then try again (DRM videos like Netflix can't be saved)")
+                    return@runOnUiThread
+                }
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("⬇ Download video")
+                    .setItems(finalOpts.map { it.label }.toTypedArray()) { _, i -> startVideo(finalOpts[i], title, ua, referer) }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun probeReq(t: DownloadTask, url: String, range: Boolean = false): okhttp3.Request {
+        val b = okhttp3.Request.Builder().url(url).header("Accept", "*/*").header("Accept-Encoding", "identity")
+        t.userAgent?.let { b.header("User-Agent", it) }
+        t.referer?.takeIf { it.startsWith("http") }?.let { b.header("Referer", it) }
+        CookieManager.getInstance().getCookie(url)?.let { b.header("Cookie", it) }
+        if (range) b.header("Range", "bytes=0-0")
+        return b.build()
+    }
+
+    private fun startVideo(o: Option, title: String, ua: String, referer: String?) {
+        val q = if (o.quality.isNotEmpty()) " ${o.quality}" else ""
+        val ext = if (o.hls) "mp4" else (mediaExt.find(o.url)?.groupValues?.get(1)?.lowercase() ?: "mp4")
+        val task = DownloadTask(Downloads.nextId(), o.url, "$title$q.$ext", if (o.hls) null else "video/$ext",
+            ua, CookieManager.getInstance().getCookie(o.url), referer)
+        if (o.hls) { task.hlsVideo = o.url; task.hlsAudio = o.audio }
+        runWithDownloadPermission {
+            DownloadService.start(this, task)
+            toast("⚡ Downloading: ${task.fileName}")
+        }
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

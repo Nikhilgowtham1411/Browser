@@ -127,6 +127,7 @@ class DownloadService : Service() {
         dir.mkdirs()
         val tmp = File(dir, "dl_${t.id}.part")
         tmp.delete()
+        if (t.hlsVideo != null) { runHls(t, dir); return }
         try {
             var finalUrl = t.url
             var rangeOk = false
@@ -214,7 +215,8 @@ class DownloadService : Service() {
             .header("DNT", "1")
             .header("Sec-GPC", "1")
         t.userAgent?.let { b.header("User-Agent", it) }
-        t.cookies?.takeIf { it.isNotBlank() }?.let { b.header("Cookie", it) }
+        val ck = try { android.webkit.CookieManager.getInstance().getCookie(url) } catch (_: Throwable) { null } ?: t.cookies
+        ck?.takeIf { it.isNotBlank() }?.let { b.header("Cookie", it) }
         t.referer?.takeIf { it.startsWith("http") }?.let { b.header("Referer", it) }
         return b
     }
@@ -255,6 +257,144 @@ class DownloadService : Service() {
             try { Thread.sleep(700L * (attempt + 1)) } catch (_: InterruptedException) {}
         }
         return false
+    }
+
+    // ---------------- HLS (m3u8) engine ----------------
+
+    private fun fetchText(t: DownloadTask, url: String): String =
+        Net.client.newCall(req(t, url).build()).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            r.body!!.string()
+        }
+
+    private fun fetchBytes(t: DownloadTask, url: String, range: Pair<Long, Long>?): ByteArray {
+        var last: Exception? = null
+        for (attempt in 0 until 6) {
+            if (t.cancelled) throw IOException("cancelled")
+            try {
+                val b = req(t, url)
+                if (range != null) b.header("Range", "bytes=${range.first}-${range.second}")
+                Net.client.newCall(b.build()).execute().use { r ->
+                    if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                    return r.body!!.bytes()
+                }
+            } catch (e: Exception) { last = e }
+            try { Thread.sleep(600L * (attempt + 1)) } catch (_: InterruptedException) {}
+        }
+        throw last ?: IOException("failed")
+    }
+
+    private fun loadMedia(t: DownloadTask, url: String): Hls.Media {
+        var u = url
+        var text = fetchText(t, u)
+        if (Hls.isMaster(text)) {
+            val best = Hls.parseMaster(u, text).firstOrNull() ?: throw IOException("empty playlist")
+            if (t.hlsAudio == null) t.hlsAudio = best.audioUrl
+            u = best.url; text = fetchText(t, u)
+        }
+        val m = Hls.parseMedia(u, text)
+        if (m.drm) throw IOException("this video is DRM-protected, can't be saved")
+        if (m.segments.isEmpty()) throw IOException("no video segments found")
+        return m
+    }
+
+    /** Downloads all segments (8 at a time), decrypts, joins into [out]. */
+    private fun downloadStream(t: DownloadTask, m: Hls.Media, work: File, out: File) {
+        work.mkdirs()
+        val keys = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+        val next = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        var err: String? = null
+        val workers = (0 until 8).map {
+            Thread {
+                while (!t.cancelled && failed.get() == 0) {
+                    val i = next.getAndIncrement()
+                    if (i >= m.segments.size) break
+                    val s = m.segments[i]
+                    try {
+                        var data = fetchBytes(t, s.url, s.range)
+                        t.downloaded.addAndGet(data.size.toLong())
+                        if (s.keyUrl != null) {
+                            val key = keys.getOrPut(s.keyUrl) { fetchBytes(t, s.keyUrl, null) }
+                            val c = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+                            c.init(javax.crypto.Cipher.DECRYPT_MODE,
+                                javax.crypto.spec.SecretKeySpec(key, "AES"),
+                                javax.crypto.spec.IvParameterSpec(s.iv ?: Hls.seqIv(s.seq)))
+                            data = c.doFinal(data)
+                        }
+                        File(work, "s$i").writeBytes(data)
+                        t.segDone.incrementAndGet()
+                    } catch (e: Exception) { err = e.message; failed.incrementAndGet() }
+                }
+            }.apply { start() }
+        }
+        monitor(t, workers)
+        if (t.cancelled) throw IOException("cancelled")
+        if (failed.get() > 0) throw IOException(err ?: "segment failed")
+        out.outputStream().buffered(1 shl 20).use { o ->
+            m.mapUrl?.let { o.write(fetchBytes(t, it, m.mapRange)) }
+            for (i in m.segments.indices) {
+                val f = File(work, "s$i")
+                f.inputStream().use { it.copyTo(o, 1 shl 20) }
+                f.delete()
+            }
+        }
+        work.delete()
+    }
+
+    private fun monitor(t: DownloadTask, threads: List<Thread>) {
+        var lastBytes = t.downloaded.get()
+        var lastTime = System.currentTimeMillis()
+        var smooth = 0.0
+        while (threads.any { it.isAlive }) {
+            threads.firstOrNull { it.isAlive }?.join(700)
+            val now = System.currentTimeMillis()
+            val b = t.downloaded.get()
+            val inst = (b - lastBytes) * 1000.0 / (now - lastTime).coerceAtLeast(1)
+            smooth = if (smooth == 0.0) inst else smooth * 0.6 + inst * 0.4
+            t.speed = smooth.toLong()
+            lastBytes = b; lastTime = now
+            notifyProgress()
+        }
+        threads.forEach { it.join() }
+    }
+
+    private fun runHls(t: DownloadTask, dir: File) {
+        val work = File(dir, "hls_${t.id}")
+        val vOut = File(dir, "v_${t.id}.bin")
+        val aOut = File(dir, "a_${t.id}.bin")
+        val mp4 = File(dir, "o_${t.id}.mp4")
+        try {
+            val video = loadMedia(t, t.hlsVideo!!)
+            val audio = t.hlsAudio?.let { try { loadMedia(t, it) } catch (_: Exception) { null } }
+            t.segTotal.set(video.segments.size + (audio?.segments?.size ?: 0))
+            t.connections = 8
+            t.state = DownloadTask.State.RUNNING
+            downloadStream(t, video, File(work, "v"), vOut)
+            if (audio != null) downloadStream(t, audio, File(work, "a"), aOut)
+
+            t.speed = 0
+            t.state = DownloadTask.State.SAVING
+            notifyProgress()
+            val inputs = if (audio != null) listOf(vOut, aOut) else listOf(vOut)
+            if (Hls.remux(inputs, mp4)) {
+                t.fileName = t.fileName.substringBeforeLast('.') + ".mp4"
+                publish(t, mp4)
+            } else {
+                // fallback: raw stream (plays in VLC / MX Player)
+                val fmp4 = video.mapUrl != null
+                t.fileName = t.fileName.substringBeforeLast('.') + if (fmp4) ".mp4" else ".ts"
+                publish(t, vOut)
+            }
+            t.state = DownloadTask.State.DONE
+            notifyDone(t)
+        } catch (e: Exception) {
+            t.error = e.message ?: e.javaClass.simpleName
+            t.state = if (t.cancelled) DownloadTask.State.CANCELLED else DownloadTask.State.FAILED
+            notifyDone(t)
+        } finally {
+            work.deleteRecursively(); vOut.delete(); aOut.delete(); mp4.delete()
+        }
     }
 
     private fun publish(t: DownloadTask, tmp: File) {
@@ -311,7 +451,8 @@ class DownloadService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-        if (total > 0) b.setProgress(100, ((done * 100) / total).toInt(), false) else b.setProgress(0, 0, true)
+        val pct = if (running.size == 1) running[0].percent else if (total > 0) ((done * 100) / total).toInt() else -1
+        if (pct >= 0) b.setProgress(100, pct, false) else b.setProgress(0, 0, true)
         running.firstOrNull()?.let { t ->
             val cancel = PendingIntent.getService(this, t.id,
                 Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL).putExtra("id", t.id),

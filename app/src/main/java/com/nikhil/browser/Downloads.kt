@@ -24,8 +24,16 @@ class DownloadTask(
     @Volatile var error: String? = null
     @Volatile var resultUri: Uri? = null
     @Volatile var cancelled = false
+    @Volatile var hlsVideo: String? = null
+    @Volatile var hlsAudio: String? = null
+    val segTotal = AtomicInteger(0)
+    val segDone = AtomicInteger(0)
 
-    val percent: Int get() = if (total > 0) ((downloaded.get() * 100) / total).toInt() else -1
+    val percent: Int get() = when {
+        segTotal.get() > 0 -> (segDone.get() * 100) / segTotal.get()
+        total > 0 -> ((downloaded.get() * 100) / total).toInt()
+        else -> -1
+    }
 
     fun statusLine(): String = when (state) {
         State.STARTING -> "Connecting…"
@@ -33,10 +41,11 @@ class DownloadTask(
             append(fmtSpeed(speed))
             append(" • ")
             append(fmtSize(downloaded.get()))
-            if (total > 0) append(" / ").append(fmtSize(total)).append(" (").append(percent).append("%)")
+            if (total > 0) append(" / ").append(fmtSize(total))
+            if (percent >= 0) append(" (").append(percent).append("%)")
             append(" • ").append(connections).append("×")
         }
-        State.SAVING -> "Saving to Downloads…"
+        State.SAVING -> if (hlsVideo != null) "Merging into MP4…" else "Saving to Downloads…"
         State.DONE -> "Done • ${fmtSize(if (total > 0) total else downloaded.get())} • tap to open"
         State.FAILED -> "Failed: ${error ?: "unknown"}"
         State.CANCELLED -> "Cancelled"
