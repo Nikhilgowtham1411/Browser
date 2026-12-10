@@ -181,6 +181,12 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val testHls = intent.getStringExtra("testHls")
+        if (testHls != null && java.io.File(getExternalFilesDir(null), "nosecure").exists()) {
+            val t = DownloadTask(Downloads.nextId(), testHls, "hls-test.mp4", null, mobileUA, null, null)
+            t.hlsVideo = testHls
+            DownloadService.start(this, t); return
+        }
         intentUrl(intent)?.let { newTab(it) }
     }
 
