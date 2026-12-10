@@ -1,0 +1,341 @@
+package com.nikhil.browser
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Environment
+import android.os.IBinder
+import android.os.PowerManager
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.FileProvider
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicInteger
+
+class DownloadService : Service() {
+
+    companion object {
+        const val CH = "downloads"
+        const val CH_DONE = "downloads_done"
+        const val FG_ID = 1
+        const val ACTION_CANCEL = "cancel"
+
+        fun start(ctx: Context, task: DownloadTask) {
+            Downloads.tasks.add(0, task)
+            val i = Intent(ctx, DownloadService::class.java).putExtra("id", task.id)
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+        }
+
+        fun mimeFor(name: String, given: String?): String {
+            if (!given.isNullOrBlank() && given != "application/octet-stream") return given
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                ?: given?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        }
+
+        fun openIntent(ctx: Context, t: DownloadTask): Intent? {
+            val uri = t.resultUri ?: return null
+            return Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, mimeFor(t.fileName, t.mime))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    private val active = AtomicInteger(0)
+    private var wake: PowerManager.WakeLock? = null
+    private var wifi: WifiManager.WifiLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CH, "Active downloads", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CH_DONE, "Finished downloads", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startFg()
+        if (intent?.action == ACTION_CANCEL) {
+            Downloads.find(intent.getIntExtra("id", -1))?.cancelled = true
+            return START_NOT_STICKY
+        }
+        val task = Downloads.find(intent?.getIntExtra("id", -1) ?: -1)
+        if (task == null) { maybeStop(); return START_NOT_STICKY }
+        acquireLocks()
+        active.incrementAndGet()
+        Thread({
+            try { runTask(task) } finally {
+                active.decrementAndGet()
+                maybeStop()
+            }
+        }, "dl-${task.id}").start()
+        return START_NOT_STICKY
+    }
+
+    private fun startFg() {
+        val n = buildProgressNotification()
+        ServiceCompat.startForeground(
+            this, FG_ID, n,
+            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun acquireLocks() {
+        if (wake == null) {
+            wake = (getSystemService(POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "stealth:dl").apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+        }
+        if (wifi == null) {
+            wifi = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager)
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "stealth:wifi").apply { setReferenceCounted(false); acquire() }
+        }
+    }
+
+    @Synchronized
+    private fun maybeStop() {
+        if (active.get() > 0) return
+        try { wake?.release() } catch (_: Exception) {}
+        try { wifi?.release() } catch (_: Exception) {}
+        wake = null; wifi = null
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    // ---------------- download engine ----------------
+
+    private fun runTask(t: DownloadTask) {
+        val dir = getExternalFilesDir("tmp") ?: File(filesDir, "tmp")
+        dir.mkdirs()
+        val tmp = File(dir, "dl_${t.id}.part")
+        tmp.delete()
+        try {
+            var finalUrl = t.url
+            var rangeOk = false
+            var total = -1L
+
+            Net.client.newCall(req(t, t.url).header("Range", "bytes=0-0").build()).execute().use { r ->
+                if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                finalUrl = r.request.url.toString()
+                if (r.code == 206) {
+                    total = r.header("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() ?: -1
+                    rangeOk = total > 0
+                } else {
+                    total = r.body?.contentLength() ?: -1
+                }
+            }
+            t.total = total
+            t.state = DownloadTask.State.RUNNING
+
+            val parts = when {
+                !rangeOk -> 1
+                total < 1L shl 20 -> 1
+                total < 16L shl 20 -> 4
+                else -> 8
+            }
+            t.connections = parts
+
+            if (rangeOk) RandomAccessFile(tmp, "rw").use { it.setLength(total) }
+
+            val failed = AtomicInteger(0)
+            val threads = (0 until parts).map { i ->
+                val size = if (rangeOk) total / parts else 0
+                val start = if (rangeOk) i * size else 0L
+                val end = when {
+                    !rangeOk -> if (total > 0) total - 1 else -1
+                    i == parts - 1 -> total - 1
+                    else -> start + size - 1
+                }
+                Thread {
+                    if (!segment(t, finalUrl, tmp, start, end, rangeOk)) failed.incrementAndGet()
+                }.apply { start() }
+            }
+
+            // monitor speed + notification
+            var lastBytes = 0L
+            var lastTime = System.currentTimeMillis()
+            var smooth = 0.0
+            while (threads.any { it.isAlive }) {
+                threads.firstOrNull { it.isAlive }?.join(700)
+                val now = System.currentTimeMillis()
+                val b = t.downloaded.get()
+                val dt = (now - lastTime).coerceAtLeast(1)
+                val inst = (b - lastBytes) * 1000.0 / dt
+                smooth = if (smooth == 0.0) inst else smooth * 0.6 + inst * 0.4
+                t.speed = smooth.toLong()
+                lastBytes = b; lastTime = now
+                if (t.cancelled) break
+                notifyProgress()
+            }
+            threads.forEach { it.join() }
+
+            if (t.cancelled) {
+                t.state = DownloadTask.State.CANCELLED
+                tmp.delete(); notifyProgress(); return
+            }
+            if (failed.get() > 0) throw IOException("connection lost, try again")
+
+            t.speed = 0
+            t.state = DownloadTask.State.SAVING
+            notifyProgress()
+            publish(t, tmp)
+            t.state = DownloadTask.State.DONE
+            notifyDone(t)
+        } catch (e: Exception) {
+            t.error = e.message ?: e.javaClass.simpleName
+            t.state = if (t.cancelled) DownloadTask.State.CANCELLED else DownloadTask.State.FAILED
+            tmp.delete()
+            notifyDone(t)
+        }
+    }
+
+    private fun req(t: DownloadTask, url: String): Request.Builder {
+        val b = Request.Builder().url(url)
+            .header("Accept", "*/*")
+            .header("Accept-Encoding", "identity")
+            .header("DNT", "1")
+            .header("Sec-GPC", "1")
+        t.userAgent?.let { b.header("User-Agent", it) }
+        t.cookies?.takeIf { it.isNotBlank() }?.let { b.header("Cookie", it) }
+        t.referer?.takeIf { it.startsWith("http") }?.let { b.header("Referer", it) }
+        return b
+    }
+
+    /** Downloads [start..end] into [tmp]; resumes on network errors. */
+    private fun segment(t: DownloadTask, url: String, tmp: File, start: Long, end: Long, useRange: Boolean): Boolean {
+        var pos = start
+        val buf = ByteArray(256 * 1024)
+        for (attempt in 0 until 8) {
+            if (t.cancelled) return true
+            try {
+                val b = req(t, url)
+                if (useRange) b.header("Range", "bytes=$pos-$end")
+                Net.client.newCall(b.build()).execute().use { r ->
+                    if (useRange && r.code != 206) throw IOException("HTTP ${r.code}")
+                    if (!useRange) {
+                        if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                        t.downloaded.addAndGet(-(pos - start)); pos = start
+                    }
+                    RandomAccessFile(tmp, "rw").use { raf ->
+                        raf.seek(pos)
+                        val input = r.body!!.byteStream()
+                        while (true) {
+                            if (t.cancelled) return true
+                            val k = input.read(buf)
+                            if (k < 0) break
+                            raf.write(buf, 0, k)
+                            pos += k
+                            t.downloaded.addAndGet(k.toLong())
+                        }
+                    }
+                }
+                if (end < 0 || pos > end) return true
+            } catch (e: Exception) {
+                t.error = e.message
+            }
+            if (end >= 0 && pos > end) return true
+            try { Thread.sleep(700L * (attempt + 1)) } catch (_: InterruptedException) {}
+        }
+        return false
+    }
+
+    private fun publish(t: DownloadTask, tmp: File) {
+        val mime = mimeFor(t.fileName, t.mime)
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, t.fileName)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Stealth")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("cannot create file")
+            contentResolver.openOutputStream(uri)!!.use { o -> tmp.inputStream().use { it.copyTo(o, 1 shl 20) } }
+            values.clear(); values.put(MediaStore.Downloads.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            t.resultUri = uri
+            tmp.delete()
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Stealth")
+            dir.mkdirs()
+            var out = File(dir, t.fileName)
+            val base = t.fileName.substringBeforeLast('.')
+            val ext = t.fileName.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+            var n = 1
+            while (out.exists()) out = File(dir, "$base ($n)$ext").also { n++ }
+            if (!tmp.renameTo(out)) { tmp.inputStream().use { i -> out.outputStream().use { i.copyTo(it, 1 shl 20) } }; tmp.delete() }
+            t.fileName = out.name
+            MediaScannerConnection.scanFile(this, arrayOf(out.absolutePath), arrayOf(mime), null)
+            t.resultUri = FileProvider.getUriForFile(this, "$packageName.files", out)
+        }
+    }
+
+    // ---------------- notifications ----------------
+
+    private fun buildProgressNotification(): android.app.Notification {
+        val running = Downloads.tasks.filter {
+            it.state == DownloadTask.State.RUNNING || it.state == DownloadTask.State.STARTING || it.state == DownloadTask.State.SAVING
+        }
+        val speed = running.sumOf { it.speed }
+        val total = running.sumOf { if (it.total > 0) it.total else 0L }
+        val done = running.sumOf { it.downloaded.get() }
+        val title = if (running.size <= 1) running.firstOrNull()?.fileName ?: "Preparing download…"
+                    else "${running.size} downloads"
+        val text = if (running.size == 1) running[0].statusLine()
+                   else "${DownloadTask.fmtSpeed(speed)} • ${DownloadTask.fmtSize(done)}"
+        val open = PendingIntent.getActivity(this, 0, Intent(this, DownloadsActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val b = NotificationCompat.Builder(this, CH)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+        if (total > 0) b.setProgress(100, ((done * 100) / total).toInt(), false) else b.setProgress(0, 0, true)
+        running.firstOrNull()?.let { t ->
+            val cancel = PendingIntent.getService(this, t.id,
+                Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL).putExtra("id", t.id),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            if (running.size == 1) b.addAction(0, "Cancel", cancel)
+        }
+        return b.build()
+    }
+
+    private fun notifyProgress() {
+        try { NotificationManagerCompat.from(this).notify(FG_ID, buildProgressNotification()) } catch (_: SecurityException) {}
+    }
+
+    private fun notifyDone(t: DownloadTask) {
+        val ok = t.state == DownloadTask.State.DONE
+        val b = NotificationCompat.Builder(this, CH_DONE)
+            .setSmallIcon(if (ok) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
+            .setContentTitle(t.fileName)
+            .setContentText(t.statusLine())
+            .setAutoCancel(true)
+        val intent = openIntent(this, t) ?: Intent(this, DownloadsActivity::class.java)
+        b.setContentIntent(PendingIntent.getActivity(this, 5000 + t.id, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        try { NotificationManagerCompat.from(this).notify(2000 + t.id, b.build()) } catch (_: SecurityException) {}
+        notifyProgress()
+    }
+}

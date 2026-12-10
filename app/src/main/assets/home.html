@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stealth</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0E1116;color:#E6EDF3;font-family:system-ui,-apple-system,Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:14vh 20px 40px}
+.logo{width:72px;height:72px;margin-bottom:14px}
+h1{font-size:26px;font-weight:700;letter-spacing:.5px}
+p.sub{color:#8B949E;font-size:13px;margin:6px 0 26px}
+form{width:100%;max-width:520px;display:flex;background:#161B22;border:1px solid #2A313C;border-radius:28px;overflow:hidden}
+input{flex:1;background:none;border:0;color:#E6EDF3;font-size:16px;padding:15px 20px;outline:none}
+button{background:#3DDC97;border:0;color:#0E1116;font-weight:700;padding:0 22px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;width:100%;max-width:520px;margin-top:30px}
+.grid a{display:flex;flex-direction:column;align-items:center;gap:6px;color:#C9D1D9;text-decoration:none;font-size:12px}
+.grid span{width:50px;height:50px;border-radius:16px;background:#161B22;border:1px solid #2A313C;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#3DDC97}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:34px;max-width:520px}
+.chips div{font-size:11.5px;color:#8B949E;border:1px solid #2A313C;border-radius:14px;padding:6px 11px}
+.chips b{color:#3DDC97}
+</style></head><body>
+<svg class="logo" viewBox="0 0 108 108"><path fill="#3DDC97" d="M54,22L80,32L80,52C80,68 69,81 54,86C39,81 28,68 28,52L28,32Z"/><path fill="#0E1116" d="M58,34L44,58L53,58L50,74L64,50L55,50Z"/></svg>
+<h1>Stealth Browser</h1>
+<p class="sub">No history · No ads · No trackers · Turbo downloads</p>
+<form action="https://duckduckgo.com/" method="get">
+<input name="q" placeholder="Search privately…" autocomplete="off" autofocus>
+<button type="submit">Go</button>
+</form>
+<div class="grid">
+<a href="https://www.youtube.com"><span>Y</span>YouTube</a>
+<a href="https://www.google.com"><span>G</span>Google</a>
+<a href="https://www.instagram.com"><span>I</span>Instagram</a>
+<a href="https://x.com"><span>X</span>X</a>
+<a href="https://github.com"><span>⌥</span>GitHub</a>
+<a href="https://psc.ap.gov.in"><span>AP</span>APPSC</a>
+<a href="https://fast.com"><span>⚡</span>Speed test</a>
+<a href="https://www.wikipedia.org"><span>W</span>Wikipedia</a>
+</div>
+<div class="chips">
+<div><b>●</b> History never saved</div>
+<div><b>●</b> Ad &amp; tracker blocker</div>
+<div><b>●</b> HTTPS-only</div>
+<div><b>●</b> 8× parallel downloads</div>
+<div><b>●</b> Encrypted DNS downloads</div>
+</div>
+</body></html>
