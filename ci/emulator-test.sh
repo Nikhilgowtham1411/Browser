@@ -6,6 +6,8 @@ ACT=$PKG/com.nikhil.browser.MainActivity
 mkdir -p out
 adb install -r StealthBrowser.apk
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb shell mkdir -p /sdcard/Android/data/$PKG/files
+adb shell touch /sdcard/Android/data/$PKG/files/nosecure
 adb logcat -c
 open_url() { adb shell am start -n $ACT -a android.intent.action.VIEW -d "'$1'"; }
 
@@ -25,7 +27,7 @@ open_url "https://hlsjs.video-dev.org/demo/"
 sleep 25
 adb exec-out screencap -p > out/3_video.png
 
-open_url "https://ash-speed.hetzner.com/100MB.bin"
+open_url "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz"
 sleep 45
 adb exec-out screencap -p > out/4_download.png
 adb shell cmd statusbar expand-notifications; sleep 2
