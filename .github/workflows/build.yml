@@ -75,3 +75,11 @@ jobs:
         with:
           name: emulator-results
           path: out/
+      - name: Push results to ci-results branch
+        if: always()
+        run: |
+          cd out
+          git init -q -b ci-results
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git add -A && git commit -qm "results ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-results

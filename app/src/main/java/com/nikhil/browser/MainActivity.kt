@@ -400,6 +400,10 @@ class MainActivity : Activity() {
                 }
             }
 
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) Log.w("Stealth", "page error ${error.errorCode} ${error.description} ${request.url}")
+            }
+
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 if (tab === cur && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
             }
@@ -453,7 +457,8 @@ class MainActivity : Activity() {
             }
         }
 
-        w.setDownloadListener { url, ua, cd, mime, _ ->
+        w.setDownloadListener { url, ua, cd, mime, len ->
+            Log.i("Stealth", "download listener: $url mime=$mime len=$len cd=$cd")
             if (url.startsWith("blob:") || url.startsWith("data:")) {
                 toast("This site uses an in-page download that can't be accelerated"); return@setDownloadListener
             }
@@ -541,6 +546,7 @@ class MainActivity : Activity() {
     // ---------------- navigation ----------------
 
     private fun go(input: String) {
+        Log.i("Stealth", "go: $input")
         val t = input.trim()
         if (t.isEmpty()) return
         val url = when {

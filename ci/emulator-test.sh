@@ -34,7 +34,7 @@ adb shell cmd statusbar collapse
 sleep 20
 adb shell ls -la /sdcard/Download/Stealth/ > out/files.txt 2>&1
 adb logcat -d > out/logcat_full.txt
-grep -E "Stealth|AndroidRuntime|FATAL" out/logcat_full.txt > out/log.txt
-tail -n 80 out/log.txt
+grep -iE "Stealth|AndroidRuntime|FATAL|hetzner|DownloadService|ForegroundService" out/logcat_full.txt | grep -v "media found" > out/log.txt
+tail -n 120 out/log.txt
 cat out/files.txt
 exit 0
