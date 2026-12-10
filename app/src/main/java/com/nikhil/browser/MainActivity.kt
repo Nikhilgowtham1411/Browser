@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
@@ -12,90 +13,101 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.provider.Settings
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.*
+import java.util.Collections
 
 private const val SNIFF_JS = """
 (function(){
  if(window.__stealthSniff)return;window.__stealthSniff=1;
+ var seen={};
  function scan(){try{
   document.querySelectorAll('video,video source').forEach(function(v){
-   var s=v.currentSrc||v.src; if(s&&s.indexOf('http')==0&&window.__stealthMedia)__stealthMedia.found(s);
+   var s=v.currentSrc||v.src; if(s&&!seen[s]&&s.indexOf('http')==0&&window.__stealthMedia){seen[s]=1;__stealthMedia.found(s);}
   });
  }catch(e){}}
- scan(); setInterval(scan,1500);
+ scan(); setInterval(scan,2500);
  document.addEventListener('play',scan,true);
 })();
 """
 
 class MainActivity : Activity() {
 
-    private lateinit var web: WebView
+    inner class Tab(val web: WebView) {
+        val media: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
+        @Volatile var blocked = 0
+        var injected = false
+        var desktop = false
+    }
+
+    inner class MediaBridge(private val tab: Tab) {
+        @JavascriptInterface fun found(url: String?) { if (url != null) addMedia(tab, url) }
+    }
+
+    private val tabs = ArrayList<Tab>()
+    private lateinit var cur: Tab
+    private val web: WebView get() = cur.web
+
+    private lateinit var container: FrameLayout
     private lateinit var urlBar: EditText
     private lateinit var progress: ProgressBar
     private lateinit var shield: TextView
     private lateinit var fullscreen: FrameLayout
+    private lateinit var fab: TextView
+    private lateinit var tabBtn: TextView
+    private lateinit var prefs: SharedPreferences
+
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private var desktopMode = false
     private var mobileUA = ""
     private var pendingDownload: (() -> Unit)? = null
-    private lateinit var fab: TextView
-    private val media = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+
     private val mediaExt = Regex("\\.(mp4|webm|mkv|mov|m4v|3gp|flv)(\\?|$)", RegexOption.IGNORE_CASE)
-
-    // JS bridge: page reports <video> sources it finds
-    inner class MediaBridge {
-        @JavascriptInterface fun found(url: String?) { if (url != null) addMedia(url) }
-    }
-
-    private fun addMedia(url: String) {
-        if (!url.startsWith("http")) return
-        val isHls = url.contains(".m3u8", true)
-        if (!isHls && !mediaExt.containsMatchIn(url.substringBefore('#'))) return
-        if (AdBlocker.isAd(url)) return
-        if (media.add(url)) runOnUiThread { updateFab() }
-    }
-
-    private fun updateFab() {
-        val n = media.size
-        fab.visibility = if (n > 0 && customView == null) View.VISIBLE else View.GONE
-        fab.text = if (n > 1) "⬇ Video ($n)" else "⬇ Video"
-    }
-
-    private val home = "file:///android_asset/home.html"
     private val privacyHeaders = mapOf("DNT" to "1", "Sec-GPC" to "1")
+    private val desktopUA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private val engines = linkedMapOf(
+        "google" to ("Google" to "https://www.google.com/search?q="),
+        "bing" to ("Bing" to "https://www.bing.com/search?q="),
+        "ddg" to ("DuckDuckGo" to "https://duckduckgo.com/?q="),
+        "brave" to ("Brave" to "https://search.brave.com/search?q=")
+    )
+    private val engine get() = prefs.getString("engine", "google") ?: "google"
+    private fun homeUrl() = "file:///android_asset/home.html?e=$engine"
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Block screenshots / screen recording / recent-apps preview of your browsing
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        window.setFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         setContentView(R.layout.activity_main)
+        prefs = getSharedPreferences("settings", MODE_PRIVATE)
 
         AdBlocker.init(this)
 
-        web = findViewById(R.id.web)
+        container = findViewById(R.id.webContainer)
         urlBar = findViewById(R.id.urlBar)
         progress = findViewById(R.id.progress)
         shield = findViewById(R.id.btnShield)
         fullscreen = findViewById(R.id.fullscreen)
         fab = findViewById(R.id.fabVideo)
+        tabBtn = findViewById(R.id.btnTabs)
+
         fab.setOnClickListener { showVideoOptions() }
-
-        setupWebView()
-
+        tabBtn.setOnClickListener { showTabs() }
         findViewById<View>(R.id.btnBack).setOnClickListener { if (web.canGoBack()) web.goBack() }
         findViewById<View>(R.id.btnReload).setOnClickListener { web.reload() }
         findViewById<View>(R.id.btnMenu).setOnClickListener { showMenu(it) }
         shield.setOnClickListener {
-            toast("${AdBlocker.pageBlocked.get()} ads/trackers blocked on this page • ${AdBlocker.totalBlocked.get()} this session")
+            toast("${cur.blocked} ads/trackers blocked on this page • ${AdBlocker.totalBlocked.get()} total")
         }
         urlBar.setOnEditorActionListener { _, id, ev ->
             if (id == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) {
@@ -103,13 +115,12 @@ class MainActivity : Activity() {
             } else false
         }
 
-        val start = intentUrl(intent)
-        if (start != null) go(start) else web.loadUrl(home)
+        newTab(intentUrl(intent))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intentUrl(intent)?.let { go(it) }
+        intentUrl(intent)?.let { newTab(it) }
     }
 
     private fun intentUrl(i: Intent?): String? = when (i?.action) {
@@ -118,9 +129,112 @@ class MainActivity : Activity() {
         else -> null
     }
 
+    // ---------------- tabs ----------------
+
+    private fun createTab(): Tab {
+        val w = WebView(this)
+        val t = Tab(w)
+        configure(t)
+        tabs.add(t)
+        updateTabBtn()
+        return t
+    }
+
+    private fun newTab(input: String?) {
+        val t = createTab()
+        switchTo(t)
+        if (input == null) w(t).loadUrl(homeUrl()) else go(input)
+    }
+
+    private fun w(t: Tab) = t.web
+
+    private fun switchTo(t: Tab) {
+        if (::cur.isInitialized && cur !== t) {
+            cur.web.onPause()
+            container.removeView(cur.web)
+        }
+        cur = t
+        if (t.web.parent == null) container.addView(t.web, FrameLayout.LayoutParams(-1, -1))
+        t.web.onResume()
+        urlBar.setText(displayUrl(t.web.url))
+        progress.visibility = View.GONE
+        updateShield(); updateFab(); updateTabBtn()
+    }
+
+    private fun closeTab(t: Tab) {
+        val idx = tabs.indexOf(t)
+        if (idx < 0) return
+        tabs.removeAt(idx)
+        container.removeView(t.web)
+        t.web.stopLoading()
+        t.web.destroy()
+        if (tabs.isEmpty()) newTab(null)
+        else if (t === cur) switchTo(tabs[minOf(idx, tabs.size - 1)])
+        updateTabBtn()
+    }
+
+    private fun updateTabBtn() { tabBtn.text = tabs.size.toString() }
+
+    private fun showTabs() {
+        val d = resources.displayMetrics.density
+        val list = ListView(this)
+        lateinit var dialog: AlertDialog
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = tabs.size
+            override fun getItem(p: Int) = tabs[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(p: Int, cv: View?, parent: ViewGroup): View {
+                val t = tabs[p]
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding((16 * d).toInt(), (10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt())
+                    if (t === cur) setBackgroundColor(0x223DDC97)
+                }
+                val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                texts.addView(TextView(this@MainActivity).apply {
+                    text = t.web.title?.takeIf { it.isNotBlank() && !it.startsWith("Stealth") } ?: "New tab"
+                    setTextColor(0xFFE6EDF3.toInt()); textSize = 15f; maxLines = 1
+                })
+                texts.addView(TextView(this@MainActivity).apply {
+                    text = displayUrl(t.web.url).ifEmpty { "Home" }
+                    setTextColor(0xFF8B949E.toInt()); textSize = 12f; maxLines = 1
+                })
+                row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(TextView(this@MainActivity).apply {
+                    text = "✕"; textSize = 18f; setTextColor(0xFFE6EDF3.toInt()); gravity = Gravity.CENTER
+                    setPadding((14 * d).toInt(), (6 * d).toInt(), (14 * d).toInt(), (6 * d).toInt())
+                    setOnClickListener {
+                        closeTab(t)
+                        notifyDataSetChanged()
+                    }
+                })
+                row.setOnClickListener { switchTo(t); dialog.dismiss() }
+                return row
+            }
+        }
+        list.adapter = adapter
+        dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Tabs")
+            .setView(list)
+            .setPositiveButton("+ New tab") { _, _ -> newTab(null) }
+            .setNeutralButton("Close all") { _, _ -> closeAllTabs() }
+            .setNegativeButton("Done", null)
+            .show()
+    }
+
+    private fun closeAllTabs() {
+        tabs.toList().forEach { container.removeView(it.web); it.web.destroy() }
+        tabs.clear()
+        newTab(null)
+    }
+
+    // ---------------- webview setup ----------------
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
-        val s = web.settings
+    private fun configure(tab: Tab) {
+        val w = tab.web
+        val s = w.settings
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
         s.databaseEnabled = false
@@ -135,33 +249,44 @@ class MainActivity : Activity() {
         s.useWideViewPort = true
         s.builtInZoomControls = true
         s.displayZoomControls = false
+        s.cacheMode = WebSettings.LOAD_DEFAULT
+        s.offscreenPreRaster = true            // smoother scrolling
         @Suppress("DEPRECATION")
         s.saveFormData = false
-        if (Build.VERSION.SDK_INT >= 26) s.safeBrowsingEnabled = false // don't send URLs to Google
-        // Look like normal Chrome (some sites block "wv")
-        mobileUA = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
+        if (Build.VERSION.SDK_INT >= 26) {
+            s.safeBrowsingEnabled = false
+            w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+        }
+        if (mobileUA.isEmpty())
+            mobileUA = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
         s.userAgentString = mobileUA
+        w.overScrollMode = View.OVER_SCROLL_NEVER
+        w.setBackgroundColor(0xFF0E1116.toInt())
 
-        val cm = CookieManager.getInstance()
-        cm.setAcceptCookie(true)
-        cm.setAcceptThirdPartyCookies(web, false) // kill cross-site tracking cookies
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, false)
+        w.addJavascriptInterface(MediaBridge(tab), "__stealthMedia")
 
-        web.webViewClient = object : WebViewClient() {
+        w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.isForMainFrame) return null
                 val u = request.url.toString()
-                if (!request.isForMainFrame && AdBlocker.isAd(u)) return AdBlocker.blockedResponse()
-                if (!request.isForMainFrame) addMedia(u)
+                if (AdBlocker.isAd(u)) {
+                    tab.blocked++
+                    return AdBlocker.blockedResponse()
+                }
+                addMedia(tab, u)
                 return null
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 val scheme = uri.scheme?.lowercase() ?: return false
-                if (scheme == "http") { // HTTPS-only mode
+                if (scheme == "http") {
                     view.loadUrl(uri.toString().replaceFirst("http://", "https://"), privacyHeaders); return true
                 }
                 if (scheme == "https" || scheme == "file" || scheme == "about" || scheme == "data" || scheme == "blob") {
-                    if (AdBlocker.isAd(uri.toString())) { AdBlocker.blockedResponse(); return true }
+                    if (AdBlocker.isAd(uri.toString())) { tab.blocked++; AdBlocker.blockedResponse(); return true }
                     return false
                 }
                 if (scheme == "intent") {
@@ -173,7 +298,6 @@ class MainActivity : Activity() {
                     } catch (_: Exception) {}
                     return true
                 }
-                // tel:, mailto:, upi:, whatsapp: etc → other apps (only on user tap)
                 if (request.hasGesture()) {
                     try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
                 }
@@ -181,52 +305,56 @@ class MainActivity : Activity() {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                AdBlocker.pageBlocked.set(0)
-                media.clear(); updateFab()
-                updateShield()
-                if (url != null && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
+                // popup/new tab that turns out to be an ad → close it
+                if (url != null && AdBlocker.isAd(url) && !view.canGoBack() && tabs.size > 1) {
+                    tab.blocked++; AdBlocker.blockedResponse()
+                    view.post { closeTab(tab) }
+                    return
+                }
+                tab.blocked = 0
+                tab.injected = false
+                tab.media.clear()
+                if (tab === cur) {
+                    updateShield(); updateFab()
+                    if (!urlBar.hasFocus()) urlBar.setText(displayUrl(url))
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
-                view.evaluateJavascript(AdBlocker.HIDE_JS, null)
-                view.evaluateJavascript(SNIFF_JS, null)
-                updateShield()
-                if (url != null && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
+                inject(tab)
+                if (tab === cur) {
+                    updateShield()
+                    if (!urlBar.hasFocus()) urlBar.setText(displayUrl(url))
+                }
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                if (url != null && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
+                if (tab === cur && !urlBar.hasFocus()) urlBar.setText(displayUrl(url))
             }
         }
 
-        web.webChromeClient = object : WebChromeClient() {
+        w.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, p: Int) {
-                progress.visibility = if (p < 100) View.VISIBLE else View.GONE
-                progress.progress = p
-                updateShield()
-                if (p > 30) { view.evaluateJavascript(AdBlocker.HIDE_JS, null); view.evaluateJavascript(SNIFF_JS, null) }
+                if (tab === cur) {
+                    progress.visibility = if (p < 100) View.VISIBLE else View.GONE
+                    progress.progress = p
+                    updateShield()
+                }
+                if (p >= 60 && !tab.injected) inject(tab)
             }
 
-            // Popups: only allowed when YOU tapped something, and never ad domains
+            // New windows → new tab (only when YOU tapped something)
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-                if (!isUserGesture) { AdBlocker.blockedResponse(); updateShield(); return false }
-                val temp = WebView(this@MainActivity)
-                temp.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
-                        val u = r.url.toString()
-                        if (AdBlocker.isAd(u)) AdBlocker.blockedResponse() else go(u)
-                        return true
-                    }
-                    override fun onPageStarted(v: WebView, url: String?, f: Bitmap?) {
-                        if (url != null && url != "about:blank") {
-                            if (AdBlocker.isAd(url)) AdBlocker.blockedResponse() else go(url)
-                            v.post { v.stopLoading() }
-                        }
-                    }
-                }
-                (resultMsg.obj as WebView.WebViewTransport).webView = temp
+                if (!isUserGesture) { tab.blocked++; AdBlocker.blockedResponse(); updateShield(); return false }
+                val nt = createTab()
+                (resultMsg.obj as WebView.WebViewTransport).webView = nt.web
                 resultMsg.sendToTarget()
+                switchTo(nt)
                 return true
+            }
+
+            override fun onCloseWindow(window: WebView) {
+                tabs.firstOrNull { it.web === window }?.let { closeTab(it) }
             }
 
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -253,23 +381,49 @@ class MainActivity : Activity() {
             }
         }
 
-        web.addJavascriptInterface(MediaBridge(), "__stealthMedia")
-
-        web.setDownloadListener { url, ua, cd, mime, _ ->
+        w.setDownloadListener { url, ua, cd, mime, _ ->
             if (url.startsWith("blob:") || url.startsWith("data:")) {
                 toast("This site uses an in-page download that can't be accelerated"); return@setDownloadListener
             }
             val name = URLUtil.guessFileName(url, cd, mime)
             val task = DownloadTask(
                 Downloads.nextId(), url, name, mime, ua ?: mobileUA,
-                CookieManager.getInstance().getCookie(url), web.url
+                CookieManager.getInstance().getCookie(url), w.url
             )
             runWithDownloadPermission {
                 DownloadService.start(this, task)
                 toast("⚡ Turbo download started: $name")
             }
+            // a tab opened only to trigger a download → close it
+            if (!w.canGoBack() && (w.url == null || w.url == "about:blank") && tabs.size > 1) w.post { closeTab(tab) }
         }
     }
+
+    private fun inject(tab: Tab) {
+        tab.injected = true
+        tab.web.evaluateJavascript(AdBlocker.HIDE_JS + SNIFF_JS, null)
+    }
+
+    private fun addMedia(tab: Tab, url: String) {
+        if (!url.startsWith("http")) return
+        val isHls = url.contains(".m3u8", true)
+        if (!isHls && !mediaExt.containsMatchIn(url.substringBefore('#'))) return
+        if (AdBlocker.isAd(url)) return
+        if (tab.media.add(url) && tab === cur) runOnUiThread { updateFab() }
+    }
+
+    private fun updateFab() {
+        val n = cur.media.size
+        fab.visibility = if (n > 0 && customView == null) View.VISIBLE else View.GONE
+        fab.text = if (n > 1) "⬇ Video ($n)" else "⬇ Video"
+    }
+
+    private fun updateShield() {
+        val txt = "🛡 ${cur.blocked}"
+        if (shield.text != txt) shield.text = txt
+    }
+
+    // ---------------- permissions / results ----------------
 
     private fun runWithDownloadPermission(action: () -> Unit) {
         val need = mutableListOf<String>()
@@ -305,14 +459,16 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------------- navigation ----------------
+
     private fun go(input: String) {
         val t = input.trim()
         if (t.isEmpty()) return
         val url = when {
             t.startsWith("http://") -> t.replaceFirst("http://", "https://")
             t.startsWith("https://") || t.startsWith("file:///android_asset") -> t
-            !t.contains(' ') && t.contains('.') && !t.endsWith('.') -> "https://$t"
-            else -> "https://duckduckgo.com/?q=" + Uri.encode(t)
+            !t.contains(' ') && Regex("\\.[a-zA-Z]{2,}").containsMatchIn(t) && !t.endsWith('.') -> "https://$t"
+            else -> engines[engine]!!.second + Uri.encode(t)
         }
         web.loadUrl(url, privacyHeaders)
         urlBar.clearFocus()
@@ -320,39 +476,66 @@ class MainActivity : Activity() {
         web.requestFocus()
     }
 
-    private fun displayUrl(url: String) = if (url.startsWith("file:///android_asset")) "" else url
-
-    private fun updateShield() { shield.text = "🛡 ${AdBlocker.pageBlocked.get()}" }
+    private fun displayUrl(url: String?) = if (url == null || url.startsWith("file:///android_asset") || url == "about:blank") "" else url
 
     private fun showMenu(anchor: View) {
         val pm = PopupMenu(this, anchor)
-        pm.menu.add(0, 1, 0, "Home")
-        pm.menu.add(0, 2, 1, "Forward")
-        pm.menu.add(0, 3, 2, "⚡ Downloads")
-        pm.menu.add(0, 4, 3, if (desktopMode) "✓ Desktop site" else "Desktop site")
-        pm.menu.add(0, 5, 4, "🔒 Hide from ISP (setup)")
-        pm.menu.add(0, 6, 5, "Wipe everything now")
-        pm.menu.add(0, 7, 6, "Exit & wipe")
+        val m = pm.menu
+        m.add(0, 10, 0, "+ New tab")
+        m.add(0, 11, 1, "Tabs (${tabs.size})")
+        m.add(0, 1, 2, "Home")
+        m.add(0, 2, 3, "Forward")
+        m.add(0, 3, 4, "⚡ Downloads")
+        m.add(0, 8, 5, "Search engine: ${engines[engine]!!.first}")
+        m.add(0, 9, 6, "Download connections: ${prefs.getInt("conn", 16)}")
+        m.add(0, 4, 7, if (cur.desktop) "✓ Desktop site" else "Desktop site")
+        m.add(0, 5, 8, "🔒 Hide from ISP (setup)")
+        m.add(0, 6, 9, "Wipe everything now")
+        m.add(0, 7, 10, "Exit & wipe")
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
-                1 -> web.loadUrl(home)
+                10 -> newTab(null)
+                11 -> showTabs()
+                1 -> web.loadUrl(homeUrl())
                 2 -> if (web.canGoForward()) web.goForward()
                 3 -> startActivity(Intent(this, DownloadsActivity::class.java))
                 4 -> toggleDesktop()
                 5 -> showPrivacyHelp()
-                6 -> { wipe(); web.loadUrl(home); toast("History, cookies, cache wiped") }
+                6 -> { wipe(); closeAllTabs(); toast("History, cookies, cache wiped") }
                 7 -> { wipe(); finishAndRemoveTask() }
+                8 -> chooseEngine()
+                9 -> chooseConnections()
             }
             true
         }
         pm.show()
     }
 
+    private fun chooseEngine() {
+        val keys = engines.keys.toList()
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Search engine")
+            .setSingleChoiceItems(keys.map { engines[it]!!.first }.toTypedArray(), keys.indexOf(engine)) { d, i ->
+                prefs.edit().putString("engine", keys[i]).apply()
+                d.dismiss()
+                if (displayUrl(web.url).isEmpty()) web.loadUrl(homeUrl())
+            }.show()
+    }
+
+    private fun chooseConnections() {
+        val opts = intArrayOf(4, 8, 16, 24, 32)
+        val now = prefs.getInt("conn", 16)
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Connections per download")
+            .setSingleChoiceItems(opts.map { "$it connections" + if (it == 16) " (recommended)" else "" }.toTypedArray(),
+                opts.indexOf(now).coerceAtLeast(0)) { d, i ->
+                prefs.edit().putInt("conn", opts[i]).apply(); d.dismiss()
+            }.show()
+    }
+
     private fun toggleDesktop() {
-        desktopMode = !desktopMode
-        web.settings.userAgentString = if (desktopMode)
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        else mobileUA
+        cur.desktop = !cur.desktop
+        web.settings.userAgentString = if (cur.desktop) desktopUA else mobileUA
         web.reload()
     }
 
@@ -363,7 +546,7 @@ class MainActivity : Activity() {
                 "Already on in this browser:\n" +
                 "• No history, cookies or cache kept — wiped every time you exit\n" +
                 "• HTTPS-only: page content is encrypted, ISP can't read it\n" +
-                "• Downloads use encrypted DNS (Cloudflare DoH)\n" +
+                "• Downloads use encrypted DNS (DNS-over-HTTPS)\n" +
                 "• Screenshots & recent-apps preview blocked\n\n" +
                 "One-time setup (recommended):\n" +
                 "Settings → Connection & sharing → Private DNS → enter:\n\n" +
@@ -371,7 +554,7 @@ class MainActivity : Activity() {
                 "This encrypts ALL website lookups so your ISP can't see the list of sites you open, " +
                 "and also blocks ads in every app.\n\n" +
                 "Honest note: your ISP can still see the IP address of servers you connect to. " +
-                "To hide even that, use a trusted VPN (e.g. Proton VPN free) together with this browser."
+                "To hide even that, use a trusted VPN together with this browser."
             )
             .setPositiveButton("Open settings") { _, _ ->
                 try { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
@@ -387,9 +570,8 @@ class MainActivity : Activity() {
     }
 
     private fun wipe() {
-        web.clearHistory()
-        web.clearCache(true)
-        web.clearFormData()
+        tabs.forEach { it.web.clearHistory(); it.web.clearFormData() }
+        if (tabs.isNotEmpty()) tabs[0].web.clearCache(true)
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         WebStorage.getInstance().deleteAllData()
@@ -414,13 +596,18 @@ class MainActivity : Activity() {
         when {
             customView != null -> exitFullscreen()
             web.canGoBack() -> web.goBack()
+            tabs.size > 1 -> closeTab(cur)
             else -> { wipe(); @Suppress("DEPRECATION") super.onBackPressed() }
         }
     }
 
+    override fun onPause() { super.onPause(); if (::cur.isInitialized) cur.web.onPause() }
+    override fun onResume() { super.onResume(); if (::cur.isInitialized) cur.web.onResume() }
+
     override fun onDestroy() {
         wipe()
-        web.destroy()
+        tabs.forEach { it.web.destroy() }
+        tabs.clear()
         super.onDestroy()
     }
 
@@ -434,7 +621,7 @@ class MainActivity : Activity() {
     }
 
     private fun showVideoOptions() {
-        val found = synchronized(media) { media.toList() }
+        val found = synchronized(cur.media) { cur.media.toList() }
         if (found.isEmpty()) { toast("Play the video first, then tap again"); return }
         val title = pageTitle()
         val ua = web.settings.userAgentString
@@ -470,11 +657,11 @@ class MainActivity : Activity() {
                         val q = Regex("(\\d{3,4})[pP]").find(u)?.groupValues?.get(1)?.let { "${it}p" } ?: ""
                         val ext = mediaExt.find(u)?.groupValues?.get(1)?.uppercase() ?: "MP4"
                         val sz = if (size > 0) " • " + DownloadTask.fmtSize(size) else ""
-                        if (size < 0 || size > 300_000) opts += Option("📼 $ext ${q}$sz".replace("  ", " "), u, false, null, q)
+                        if (size < 0 || size > 300_000) opts += Option("📼 $ext $q$sz".replace("  ", " "), u, false, null, q)
                     }
                 } catch (_: Exception) {}
             }
-            val finalOpts = opts.filter { it.url !in children || it.hls }.distinctBy { it.url }
+            val finalOpts = opts.distinctBy { it.url }
             runOnUiThread {
                 dlg.dismiss()
                 if (isFinishing) return@runOnUiThread

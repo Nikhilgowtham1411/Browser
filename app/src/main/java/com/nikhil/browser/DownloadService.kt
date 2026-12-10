@@ -146,53 +146,47 @@ class DownloadService : Service() {
             t.total = total
             t.state = DownloadTask.State.RUNNING
 
-            val parts = when {
-                !rangeOk -> 1
-                total < 1L shl 20 -> 1
-                total < 16L shl 20 -> 4
-                else -> 8
-            }
-            t.connections = parts
-
-            if (rangeOk) RandomAccessFile(tmp, "rw").use { it.setLength(total) }
-
+            val maxConn = getSharedPreferences("settings", MODE_PRIVATE).getInt("conn", 16)
             val failed = AtomicInteger(0)
-            val threads = (0 until parts).map { i ->
-                val size = if (rangeOk) total / parts else 0
-                val start = if (rangeOk) i * size else 0L
-                val end = when {
-                    !rangeOk -> if (total > 0) total - 1 else -1
-                    i == parts - 1 -> total - 1
-                    else -> start + size - 1
+            val threads: List<Thread>
+            if (rangeOk && total >= 512L * 1024) {
+                RandomAccessFile(tmp, "rw").use { it.setLength(total) }
+                // Many small chunks shared by a pool of connections ("work stealing"):
+                // fast connections grab more chunks, slow ones never hold up the end.
+                val conn = when {
+                    total < 4L shl 20 -> minOf(4, maxConn)
+                    total < 32L shl 20 -> minOf(8, maxConn)
+                    else -> maxConn
                 }
-                Thread {
-                    if (!segment(t, finalUrl, tmp, start, end, rangeOk)) failed.incrementAndGet()
-                }.apply { start() }
+                val chunk = (total / (conn * 4)).coerceIn(512L * 1024, 8L shl 20)
+                val queue = java.util.concurrent.ConcurrentLinkedDeque<LongArray>()
+                var p = 0L
+                while (p < total) { val e = minOf(p + chunk, total) - 1; queue.add(longArrayOf(p, e)); p = e + 1 }
+                val alive = AtomicInteger(conn)
+                t.connections = conn
+                threads = (0 until conn).map { n ->
+                    Thread {
+                        try { chunkWorker(t, finalUrl, tmp, queue, alive, n) } finally {
+                            t.connections = alive.decrementAndGet().coerceAtLeast(1)
+                        }
+                    }.apply { start() }
+                }
+                monitor(t, threads)
+                if (!t.cancelled && queue.isNotEmpty()) failed.incrementAndGet()
+            } else {
+                t.connections = 1
+                val end = if (total > 0) total - 1 else -1
+                threads = listOf(Thread {
+                    if (!segment(t, finalUrl, tmp, 0, end, rangeOk && total > 0)) failed.incrementAndGet()
+                }.apply { start() })
+                monitor(t, threads)
             }
-
-            // monitor speed + notification
-            var lastBytes = 0L
-            var lastTime = System.currentTimeMillis()
-            var smooth = 0.0
-            while (threads.any { it.isAlive }) {
-                threads.firstOrNull { it.isAlive }?.join(700)
-                val now = System.currentTimeMillis()
-                val b = t.downloaded.get()
-                val dt = (now - lastTime).coerceAtLeast(1)
-                val inst = (b - lastBytes) * 1000.0 / dt
-                smooth = if (smooth == 0.0) inst else smooth * 0.6 + inst * 0.4
-                t.speed = smooth.toLong()
-                lastBytes = b; lastTime = now
-                if (t.cancelled) break
-                notifyProgress()
-            }
-            threads.forEach { it.join() }
 
             if (t.cancelled) {
                 t.state = DownloadTask.State.CANCELLED
                 tmp.delete(); notifyProgress(); return
             }
-            if (failed.get() > 0) throw IOException("connection lost, try again")
+            if (failed.get() > 0) throw IOException(t.error ?: "connection lost, try again")
 
             t.speed = 0
             t.state = DownloadTask.State.SAVING
@@ -219,6 +213,61 @@ class DownloadService : Service() {
         ck?.takeIf { it.isNotBlank() }?.let { b.header("Cookie", it) }
         t.referer?.takeIf { it.startsWith("http") }?.let { b.header("Referer", it) }
         return b
+    }
+
+    private class Throttled : IOException("server busy")
+
+    private fun chunkWorker(
+        t: DownloadTask, url: String, tmp: File,
+        queue: java.util.concurrent.ConcurrentLinkedDeque<LongArray>, alive: AtomicInteger, n: Int
+    ) {
+        if (n > 0) try { Thread.sleep(40L * n) } catch (_: InterruptedException) {}
+        val buf = ByteArray(512 * 1024)
+        RandomAccessFile(tmp, "rw").use { raf ->
+            while (!t.cancelled) {
+                val c = queue.pollFirst() ?: return
+                var pos = c[0]
+                val end = c[1]
+                var tries = 0
+                while (pos <= end && !t.cancelled) {
+                    var resp: okhttp3.Response? = null
+                    try {
+                        resp = Net.client.newCall(req(t, url).header("Range", "bytes=$pos-$end").build()).execute()
+                        val code = resp.code
+                        if (code == 429 || code == 503 || code == 509) throw Throttled()
+                        if (code != 206) throw IOException("HTTP $code")
+                        val input = resp.body!!.byteStream()
+                        var fill = 0
+                        while (!t.cancelled) {
+                            val k = input.read(buf, fill, buf.size - fill)
+                            if (k < 0) break
+                            fill += k
+                            if (fill == buf.size) {
+                                raf.seek(pos); raf.write(buf, 0, fill)
+                                pos += fill; t.downloaded.addAndGet(fill.toLong()); fill = 0
+                            }
+                        }
+                        if (fill > 0) {
+                            raf.seek(pos); raf.write(buf, 0, fill)
+                            pos += fill; t.downloaded.addAndGet(fill.toLong())
+                        }
+                        if (pos <= end) throw IOException("stream ended early")
+                    } catch (e: Throttled) {
+                        // server limits connections: hand chunk back; this connection retires
+                        queue.addFirst(longArrayOf(pos, end))
+                        if (alive.get() > 1) return
+                        try { Thread.sleep(2000) } catch (_: InterruptedException) {}
+                        break
+                    } catch (e: Exception) {
+                        t.error = e.message
+                        if (++tries > 8) { queue.addFirst(longArrayOf(pos, end)); return }
+                        try { Thread.sleep(500L * tries) } catch (_: InterruptedException) {}
+                    } finally {
+                        resp?.close()
+                    }
+                }
+            }
+        }
     }
 
     // Downloads byte range start-end into tmp; resumes on network errors.
@@ -305,7 +354,8 @@ class DownloadService : Service() {
         val next = AtomicInteger(0)
         val failed = AtomicInteger(0)
         var err: String? = null
-        val workers = (0 until 8).map {
+        val hlsConn = getSharedPreferences("settings", MODE_PRIVATE).getInt("conn", 16).coerceIn(4, 16)
+        val workers = (0 until hlsConn).map {
             Thread {
                 while (!t.cancelled && failed.get() == 0) {
                     val i = next.getAndIncrement()
@@ -368,7 +418,7 @@ class DownloadService : Service() {
             val video = loadMedia(t, t.hlsVideo!!)
             val audio = t.hlsAudio?.let { try { loadMedia(t, it) } catch (_: Exception) { null } }
             t.segTotal.set(video.segments.size + (audio?.segments?.size ?: 0))
-            t.connections = 8
+            t.connections = getSharedPreferences("settings", MODE_PRIVATE).getInt("conn", 16).coerceIn(4, 16)
             t.state = DownloadTask.State.RUNNING
             downloadStream(t, video, File(work, "v"), vOut)
             if (audio != null) downloadStream(t, audio, File(work, "a"), aOut)

@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Network stack for downloads.
- * - DNS-over-HTTPS (Cloudflare) so the ISP can't see which hosts you resolve.
+ * - DNS-over-HTTPS (Google, with client-subnet so CDNs pick the nearest server) so the ISP can't see which hosts you resolve.
  * - HTTP/1.1 only: every download segment gets its OWN TCP connection,
  *   which is what makes multi-connection downloads faster (HTTP/2 would
  *   squeeze them all into one connection).
@@ -26,10 +26,10 @@ object Net {
     private val doh: DnsOverHttps by lazy {
         DnsOverHttps.Builder()
             .client(bootstrap)
-            .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
+            .url("https://dns.google/dns-query".toHttpUrl())
             .bootstrapDnsHosts(
-                InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1)),
-                InetAddress.getByAddress(byteArrayOf(1, 0, 0, 1))
+                InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8)),
+                InetAddress.getByAddress(byteArrayOf(8, 8, 4, 4))
             )
             .includeIPv6(false)
             .build()
@@ -39,7 +39,7 @@ object Net {
         OkHttpClient.Builder()
             .dns(doh)
             .protocols(listOf(Protocol.HTTP_1_1))
-            .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(48, 5, TimeUnit.MINUTES))
             .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 32 })
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

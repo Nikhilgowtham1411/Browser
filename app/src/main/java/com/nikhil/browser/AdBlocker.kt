@@ -14,7 +14,6 @@ object AdBlocker {
     private const val WEEK = 7L * 24 * 60 * 60 * 1000
 
     @Volatile private var hosts: Set<String> = emptySet()
-    val pageBlocked = AtomicInteger(0)
     val totalBlocked = AtomicInteger(0)
 
     fun init(ctx: Context) {
@@ -76,7 +75,6 @@ object AdBlocker {
     }
 
     fun blockedResponse(): WebResourceResponse {
-        pageBlocked.incrementAndGet()
         totalBlocked.incrementAndGet()
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
@@ -94,12 +92,13 @@ object AdBlocker {
  '{display:none!important;height:0!important;}';
  var s=document.createElement('style');s.textContent=css;
  (document.head||document.documentElement).appendChild(s);
+ if(location.hostname.indexOf('youtube')<0)return;
  setInterval(function(){
    var b=document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');
    if(b)b.click();
    var v=document.querySelector('.ad-showing video');
    if(v&&v.duration&&isFinite(v.duration)){v.currentTime=v.duration;}
- },500);
+ },800);
 })();
 """
 }

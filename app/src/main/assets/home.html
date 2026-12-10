@@ -20,8 +20,8 @@ button{background:#3DDC97;border:0;color:#0E1116;font-weight:700;padding:0 22px;
 <svg class="logo" viewBox="0 0 108 108"><path fill="#3DDC97" d="M54,22L80,32L80,52C80,68 69,81 54,86C39,81 28,68 28,52L28,32Z"/><path fill="#0E1116" d="M58,34L44,58L53,58L50,74L64,50L55,50Z"/></svg>
 <h1>Stealth Browser</h1>
 <p class="sub">No history · No ads · No trackers · Turbo downloads</p>
-<form action="https://duckduckgo.com/" method="get">
-<input name="q" placeholder="Search privately…" autocomplete="off" autofocus>
+<form id="f" onsubmit="return go()">
+<input id="q" placeholder="Search…" autocomplete="off">
 <button type="submit">Go</button>
 </form>
 <div class="grid">
@@ -41,4 +41,13 @@ button{background:#3DDC97;border:0;color:#0E1116;font-weight:700;padding:0 22px;
 <div><b>●</b> 8× parallel downloads</div>
 <div><b>●</b> Encrypted DNS downloads</div>
 </div>
+<script>
+var E={google:"https://www.google.com/search?q=",bing:"https://www.bing.com/search?q=",ddg:"https://duckduckgo.com/?q=",brave:"https://search.brave.com/search?q="};
+var N={google:"Google",bing:"Bing",ddg:"DuckDuckGo",brave:"Brave"};
+var e=(location.search.match(/e=(\w+)/)||[])[1]||"google";if(!E[e])e="google";
+document.getElementById("q").placeholder="Search "+N[e]+" or type URL";
+function go(){var v=document.getElementById("q").value.trim();if(!v)return false;
+ if(!/\s/.test(v)&&/\.[a-z]{2,}/i.test(v)){location.href=(/^https?:/.test(v)?"":"https://")+v;}
+ else location.href=E[e]+encodeURIComponent(v);return false;}
+</script>
 </body></html>

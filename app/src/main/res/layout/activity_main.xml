@@ -59,6 +59,17 @@
                 android:text="⟳" />
 
             <TextView
+                android:id="@+id/btnTabs"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:gravity="center"
+                android:text="1"
+                android:textColor="@color/text"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:background="@drawable/tab_bg" />
+
+            <TextView
                 android:id="@+id/btnMenu"
                 style="@style/BarBtn"
                 android:text="⋮" />
@@ -73,8 +84,8 @@
             android:progressTint="@color/accent"
             android:visibility="gone" />
 
-        <WebView
-            android:id="@+id/web"
+        <FrameLayout
+            android:id="@+id/webContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1" />
