@@ -29,9 +29,13 @@ private const val SNIFF_JS = """
  if(window.__stealthSniff)return;window.__stealthSniff=1;
  var seen={};
  function scan(){try{
-  document.querySelectorAll('video,video source').forEach(function(v){
+  var vs=document.querySelectorAll('video,video source');
+  if(vs.length&&window.__stealthMedia&&!seen.__v){seen.__v=1;__stealthMedia.hasVideo();}
+  vs.forEach(function(v){
    var s=v.currentSrc||v.src; if(s&&!seen[s]&&s.indexOf('http')==0&&window.__stealthMedia){seen[s]=1;__stealthMedia.found(s);}
   });
+  var ifr=document.querySelectorAll('iframe');
+  for(var i=0;i<ifr.length;i++){try{var d=ifr[i].contentDocument;if(d)d.querySelectorAll('video').forEach(function(v){var s=v.currentSrc||v.src;if(s&&!seen[s]&&s.indexOf('http')==0){seen[s]=1;__stealthMedia.found(s);}});}catch(e){}}
  }catch(e){}}
  scan(); setInterval(scan,2500);
  document.addEventListener('play',scan,true);
@@ -43,12 +47,17 @@ class MainActivity : Activity() {
     inner class Tab(val web: WebView) {
         val media: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
         @Volatile var blocked = 0
+        @Volatile var hasVideo = false
         var injected = false
         var desktop = false
     }
 
     inner class MediaBridge(private val tab: Tab) {
-        @JavascriptInterface fun found(url: String?) { if (url != null) addMedia(tab, url) }
+        @JavascriptInterface fun found(url: String?) { if (url != null) addMedia(tab, url, true) }
+        @JavascriptInterface fun hasVideo() {
+            tab.hasVideo = true
+            if (tab === cur) runOnUiThread { updateFab() }
+        }
     }
 
     private val tabs = ArrayList<Tab>()
@@ -70,7 +79,8 @@ class MainActivity : Activity() {
     private var mobileUA = ""
     private var pendingDownload: (() -> Unit)? = null
 
-    private val mediaExt = Regex("\\.(mp4|webm|mkv|mov|m4v|3gp|flv)(\\?|$)", RegexOption.IGNORE_CASE)
+    private val mediaExt = Regex("\\.(mp4|webm|mkv|mov|m4v|3gp|flv)(\\?|/|&|$)", RegexOption.IGNORE_CASE)
+    private val segmentExt = Regex("\\.(ts|m4s|aac|m4a|mp3|vtt|key|jpg|jpeg|png|gif|webp|js|css)(\\?|$)", RegexOption.IGNORE_CASE)
     private val privacyHeaders = mapOf("DNT" to "1", "Sec-GPC" to "1")
     private val desktopUA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -113,6 +123,22 @@ class MainActivity : Activity() {
             if (id == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) {
                 go(urlBar.text.toString()); true
             } else false
+        }
+
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+                    override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                        val u = request.url.toString()
+                        if (AdBlocker.isAd(u)) return AdBlocker.blockedResponse()
+                        if (::cur.isInitialized) {
+                            val range = request.requestHeaders["Range"] ?: request.requestHeaders["range"]
+                            addMedia(cur, u, range != null && range.trim() == "bytes=0-")
+                        }
+                        return null
+                    }
+                })
+            } catch (_: Throwable) {}
         }
 
         newTab(intentUrl(intent))
@@ -275,7 +301,8 @@ class MainActivity : Activity() {
                     tab.blocked++
                     return AdBlocker.blockedResponse()
                 }
-                addMedia(tab, u)
+                val range = request.requestHeaders["Range"] ?: request.requestHeaders["range"]
+                addMedia(tab, u, range != null && range.trim() == "bytes=0-")
                 return null
             }
 
@@ -313,6 +340,7 @@ class MainActivity : Activity() {
                 }
                 tab.blocked = 0
                 tab.injected = false
+                tab.hasVideo = false
                 tab.media.clear()
                 if (tab === cur) {
                     updateShield(); updateFab()
@@ -404,17 +432,21 @@ class MainActivity : Activity() {
         tab.web.evaluateJavascript(AdBlocker.HIDE_JS + SNIFF_JS, null)
     }
 
-    private fun addMedia(tab: Tab, url: String) {
+    private fun addMedia(tab: Tab, url: String, likelyMedia: Boolean = false) {
         if (!url.startsWith("http")) return
-        val isHls = url.contains(".m3u8", true)
-        if (!isHls && !mediaExt.containsMatchIn(url.substringBefore('#'))) return
+        val clean = url.substringBefore('#')
+        val isHls = clean.contains(".m3u8", true)
+        if (!isHls) {
+            if (segmentExt.containsMatchIn(clean)) return
+            if (!likelyMedia && !mediaExt.containsMatchIn(clean)) return
+        }
         if (AdBlocker.isAd(url)) return
         if (tab.media.add(url) && tab === cur) runOnUiThread { updateFab() }
     }
 
     private fun updateFab() {
         val n = cur.media.size
-        fab.visibility = if (n > 0 && customView == null) View.VISIBLE else View.GONE
+        fab.visibility = if ((n > 0 || cur.hasVideo) && customView == null) View.VISIBLE else View.GONE
         fab.text = if (n > 1) "⬇ Video ($n)" else "⬇ Video"
     }
 
@@ -486,6 +518,7 @@ class MainActivity : Activity() {
         m.add(0, 1, 2, "Home")
         m.add(0, 2, 3, "Forward")
         m.add(0, 3, 4, "⚡ Downloads")
+        m.add(0, 12, 4, "⬇ Download video on this page")
         m.add(0, 8, 5, "Search engine: ${engines[engine]!!.first}")
         m.add(0, 9, 6, "Download connections: ${prefs.getInt("conn", 16)}")
         m.add(0, 4, 7, if (cur.desktop) "✓ Desktop site" else "Desktop site")
@@ -505,6 +538,7 @@ class MainActivity : Activity() {
                 7 -> { wipe(); finishAndRemoveTask() }
                 8 -> chooseEngine()
                 9 -> chooseConnections()
+                12 -> showVideoOptions()
             }
             true
         }
@@ -622,7 +656,11 @@ class MainActivity : Activity() {
 
     private fun showVideoOptions() {
         val found = synchronized(cur.media) { cur.media.toList() }
-        if (found.isEmpty()) { toast("Play the video first, then tap again"); return }
+        if (found.isEmpty()) {
+            web.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}})()", null)
+            toast("Video play avvanivvandi (2-3 sec), tarvata malli tap cheyyandi")
+            return
+        }
         val title = pageTitle()
         val ua = web.settings.userAgentString
         val referer = web.url
@@ -655,7 +693,7 @@ class MainActivity : Activity() {
                             }
                         } catch (_: Exception) {}
                         val q = Regex("(\\d{3,4})[pP]").find(u)?.groupValues?.get(1)?.let { "${it}p" } ?: ""
-                        val ext = mediaExt.find(u)?.groupValues?.get(1)?.uppercase() ?: "MP4"
+                        val ext = mediaExt.find(u)?.groupValues?.get(1)?.uppercase() ?: "VIDEO"
                         val sz = if (size > 0) " • " + DownloadTask.fmtSize(size) else ""
                         if (size < 0 || size > 300_000) opts += Option("📼 $ext $q$sz".replace("  ", " "), u, false, null, q)
                     }
