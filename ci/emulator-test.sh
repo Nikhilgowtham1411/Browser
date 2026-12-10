@@ -1,0 +1,40 @@
+#!/bin/bash
+# Runs the APK on an emulator: ads page, video page, big file download. Saves screenshots + log.
+set -x
+PKG=com.nikhil.stealthbrowser
+ACT=$PKG/com.nikhil.browser.MainActivity
+mkdir -p out
+adb install -r StealthBrowser.apk
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb logcat -c
+open_url() { adb shell am start -n $ACT -a android.intent.action.VIEW -d "'$1'"; }
+
+adb shell am start -n $ACT
+sleep 20                                   # let filter lists load
+adb exec-out screencap -p > out/0_home.png
+
+open_url "https://timesofindia.indiatimes.com/"
+sleep 30
+adb exec-out screencap -p > out/1_ads_news.png
+
+open_url "https://www.speedtest.net/"
+sleep 20
+adb exec-out screencap -p > out/2_ads_speedtest.png
+
+open_url "https://hlsjs.video-dev.org/demo/"
+sleep 25
+adb exec-out screencap -p > out/3_video.png
+
+open_url "https://ash-speed.hetzner.com/100MB.bin"
+sleep 45
+adb exec-out screencap -p > out/4_download.png
+adb shell cmd statusbar expand-notifications; sleep 2
+adb exec-out screencap -p > out/5_notification.png
+adb shell cmd statusbar collapse
+sleep 20
+adb shell ls -la /sdcard/Download/Stealth/ > out/files.txt 2>&1
+adb logcat -d > out/logcat_full.txt
+grep -E "Stealth|AndroidRuntime|FATAL" out/logcat_full.txt > out/log.txt
+tail -n 80 out/log.txt
+cat out/files.txt
+exit 0

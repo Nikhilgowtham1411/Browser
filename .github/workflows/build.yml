@@ -20,6 +20,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
+      - name: Bundle ad-block filter lists
+        run: |
+          mkdir -p app/src/main/assets/filters
+          cd app/src/main/assets/filters
+          curl -fsSL https://easylist.to/easylist/easylist.txt -o easylist.txt || true
+          curl -fsSL https://easylist.to/easylist/easyprivacy.txt -o easyprivacy.txt || true
+          curl -fsSL https://ublockorigin.github.io/uAssets/filters/filters.txt -o ublock.txt || true
+          curl -fsSL https://ublockorigin.github.io/uAssets/filters/privacy.txt -o ublock-privacy.txt || true
+          curl -fsSL https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts -o hosts.txt || true
+          ls -la
       - name: Build release APK
         run: gradle :app:assembleRelease --no-daemon --stacktrace
       - name: Rename APK
@@ -36,3 +46,32 @@ jobs:
           body: "Private, ad-free browser with multi-connection fast downloads. Build ${{ github.run_number }}"
           files: StealthBrowser.apk
           make_latest: true
+
+  emulator-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: StealthBrowser
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 3072
+          script: bash ci/emulator-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-results
+          path: out/

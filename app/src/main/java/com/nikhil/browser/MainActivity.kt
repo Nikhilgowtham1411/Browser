@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -60,6 +61,7 @@ class MainActivity : Activity() {
         val media: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet())
         @Volatile var blocked = 0
         @Volatile var hasVideo = false
+        @Volatile var pageUrl: String? = null
         var injected = false
         var desktop = false
     }
@@ -70,6 +72,26 @@ class MainActivity : Activity() {
             tab.hasVideo = true
             if (tab === cur) runOnUiThread { updateFab() }
         }
+    }
+
+    inner class AdBridge(private val tab: Tab) {
+        @JavascriptInterface fun css(host: String?): String = try { AdBlocker.cssFor(host) } catch (_: Throwable) { "" }
+        @JavascriptInterface fun allowPopup(url: String?, page: String?): Boolean {
+            val ok = url == null || !AdBlocker.isAd(url, page)
+            if (!ok) blockedPopup(tab)
+            return ok
+        }
+        @JavascriptInterface fun allowOpen(url: String?, page: String?): Boolean {
+            val ok = url != null && AdBlocker.allowOpen(url, page)
+            if (!ok) { Log.d("Stealth", "blocked popup $url"); blockedPopup(tab) }
+            return ok
+        }
+    }
+
+    private fun blockedPopup(tab: Tab) {
+        tab.blocked++
+        AdBlocker.totalBlocked.incrementAndGet()
+        if (tab === cur) runOnUiThread { updateShield() }
     }
 
     private val tabs = ArrayList<Tab>()
@@ -142,7 +164,7 @@ class MainActivity : Activity() {
                 ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
                     override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
                         val u = request.url.toString()
-                        if (AdBlocker.isAd(u)) return AdBlocker.blockedResponse()
+                        if (AdBlocker.shouldBlock(u, if (::cur.isInitialized) cur.pageUrl else null)) return AdBlocker.blockedResponse()
                         if (::cur.isInitialized) {
                             val range = request.requestHeaders["Range"] ?: request.requestHeaders["range"]
                             addMedia(cur, u, range != null && range.trim() == "bytes=0-")
@@ -304,12 +326,17 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, false)
         w.addJavascriptInterface(MediaBridge(tab), "__stealthMedia")
+        w.addJavascriptInterface(AdBridge(tab), "__stealthAd")
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w, AdBlocker.DOC_START_JS, setOf("*")) }
+            catch (e: Throwable) { Log.w("Stealth", "doc start script failed", e) }
+        }
 
         w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 if (request.isForMainFrame) return null
                 val u = request.url.toString()
-                if (AdBlocker.isAd(u)) {
+                if (AdBlocker.shouldBlock(u, tab.pageUrl)) {
                     tab.blocked++
                     return AdBlocker.blockedResponse()
                 }
@@ -325,7 +352,9 @@ class MainActivity : Activity() {
                     view.loadUrl(uri.toString().replaceFirst("http://", "https://"), privacyHeaders); return true
                 }
                 if (scheme == "https" || scheme == "file" || scheme == "about" || scheme == "data" || scheme == "blob") {
-                    if (AdBlocker.isAd(uri.toString())) { tab.blocked++; AdBlocker.blockedResponse(); return true }
+                    if (request.isForMainFrame && AdBlocker.isAd(uri.toString(), view.url)) {
+                        Log.d("Stealth", "blocked ad navigation $uri"); tab.blocked++; AdBlocker.blockedResponse(); return true
+                    }
                     return false
                 }
                 if (scheme == "intent") {
@@ -351,7 +380,10 @@ class MainActivity : Activity() {
                     return
                 }
                 tab.blocked = 0
+                tab.pageUrl = url
                 tab.injected = false
+                if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+                    view.evaluateJavascript(AdBlocker.DOC_START_JS, null)
                 tab.hasVideo = false
                 tab.media.clear()
                 if (tab === cur) {
@@ -453,7 +485,10 @@ class MainActivity : Activity() {
             if (!likelyMedia && !clean.contains("get_media") && !mediaExt.containsMatchIn(clean)) return
         }
         if (AdBlocker.isAd(url)) return
-        if (tab.media.add(url) && tab === cur) runOnUiThread { updateFab() }
+        if (tab.media.add(url)) {
+            Log.d("Stealth", "media found: ${url.take(160)}")
+            if (tab === cur) runOnUiThread { updateFab() }
+        }
     }
 
     private fun updateFab() {

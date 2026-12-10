@@ -16,6 +16,7 @@ import android.os.Environment
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.MediaStore
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -78,6 +79,7 @@ class DownloadService : Service() {
             return START_NOT_STICKY
         }
         val task = Downloads.find(intent?.getIntExtra("id", -1) ?: -1)
+        Log.i("Stealth", "service start task=${task?.fileName}")
         if (task == null) { maybeStop(); return START_NOT_STICKY }
         acquireLocks()
         active.incrementAndGet()
@@ -144,6 +146,7 @@ class DownloadService : Service() {
                 }
             }
             t.total = total
+            Log.i("Stealth", "download start ${t.fileName} total=$total range=$rangeOk url=${finalUrl.take(120)}")
             t.state = DownloadTask.State.RUNNING
 
             val maxConn = getSharedPreferences("settings", MODE_PRIVATE).getInt("conn", 16)
@@ -193,8 +196,10 @@ class DownloadService : Service() {
             notifyProgress()
             publish(t, tmp)
             t.state = DownloadTask.State.DONE
+            Log.i("Stealth", "download done ${t.fileName} -> ${t.resultUri}")
             notifyDone(t)
         } catch (e: Exception) {
+            Log.e("Stealth", "download failed ${t.fileName}", e)
             t.error = e.message ?: e.javaClass.simpleName
             t.state = if (t.cancelled) DownloadTask.State.CANCELLED else DownloadTask.State.FAILED
             tmp.delete()
@@ -404,6 +409,7 @@ class DownloadService : Service() {
             smooth = if (smooth == 0.0) inst else smooth * 0.6 + inst * 0.4
             t.speed = smooth.toLong()
             lastBytes = b; lastTime = now
+            if (now / 3000 != (now - 700) / 3000) Log.i("Stealth", "speed ${t.fileName}: ${DownloadTask.fmtSpeed(t.speed)} ${DownloadTask.fmtSize(b)} conn=${t.connections}")
             notifyProgress()
         }
         threads.forEach { it.join() }
@@ -439,6 +445,7 @@ class DownloadService : Service() {
             t.state = DownloadTask.State.DONE
             notifyDone(t)
         } catch (e: Exception) {
+            Log.e("Stealth", "hls failed ${t.fileName}", e)
             t.error = e.message ?: e.javaClass.simpleName
             t.state = if (t.cancelled) DownloadTask.State.CANCELLED else DownloadTask.State.FAILED
             notifyDone(t)
