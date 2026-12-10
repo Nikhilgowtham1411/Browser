@@ -37,8 +37,20 @@ private const val SNIFF_JS = """
   var ifr=document.querySelectorAll('iframe');
   for(var i=0;i<ifr.length;i++){try{var d=ifr[i].contentDocument;if(d)d.querySelectorAll('video').forEach(function(v){var s=v.currentSrc||v.src;if(s&&!seen[s]&&s.indexOf('http')==0){seen[s]=1;__stealthMedia.found(s);}});}catch(e){}}
  }catch(e){}}
+ function rep(u){u=u.replace(/\\\//g,'/').replace(/\\u0026/g,'&').replace(/&amp;/g,'&');
+  if(!seen[u]&&window.__stealthMedia){seen[u]=1;__stealthMedia.found(u);}}
+ window.__stealthDeep=function(){try{
+  scan();
+  Object.keys(window).forEach(function(k){
+   if(k.indexOf('flashvars')==0||k.indexOf('playerObj')==0){var f=window[k];
+    if(f&&f.mediaDefinitions)f.mediaDefinitions.forEach(function(d){if(d&&d.videoUrl)rep(d.videoUrl);});}
+  });
+  var h=document.documentElement.innerHTML,re=/https?:(?:\\?\/){2}[^"'\s<>]+?(?:\.m3u8|\.mp4|get_media)[^"'\s<>]*/gi,m,c=0;
+  while((m=re.exec(h))&&c<80){c++;rep(m[0]);}
+ }catch(e){}};
  scan(); setInterval(scan,2500);
- document.addEventListener('play',scan,true);
+ setTimeout(window.__stealthDeep,1500);
+ document.addEventListener('play',function(){scan();window.__stealthDeep();},true);
 })();
 """
 
@@ -438,7 +450,7 @@ class MainActivity : Activity() {
         val isHls = clean.contains(".m3u8", true)
         if (!isHls) {
             if (segmentExt.containsMatchIn(clean)) return
-            if (!likelyMedia && !mediaExt.containsMatchIn(clean)) return
+            if (!likelyMedia && !clean.contains("get_media") && !mediaExt.containsMatchIn(clean)) return
         }
         if (AdBlocker.isAd(url)) return
         if (tab.media.add(url) && tab === cur) runOnUiThread { updateFab() }
@@ -655,56 +667,104 @@ class MainActivity : Activity() {
     }
 
     private fun showVideoOptions() {
+        // deep scan page source + player data first, then collect
+        web.evaluateJavascript("window.__stealthDeep&&__stealthDeep()", null)
+        val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Finding video qualities…").setMessage("Scanning page…").show()
+        fab.postDelayed({ collectOptions(dlg) }, 700)
+    }
+
+    private fun collectOptions(dlg: AlertDialog) {
         val found = synchronized(cur.media) { cur.media.toList() }
         if (found.isEmpty()) {
-            web.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}})()", null)
+            dlg.dismiss()
+            web.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.play();}})()", null)
             toast("Video play avvanivvandi (2-3 sec), tarvata malli tap cheyyandi")
             return
         }
         val title = pageTitle()
         val ua = web.settings.userAgentString
         val referer = web.url
-        val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("Finding video qualities…").setMessage("Scanning ${found.size} stream(s)").show()
-        Thread {
-            val opts = ArrayList<Option>()
-            val children = HashSet<String>()
-            val probe = DownloadTask(0, "", "", null, ua, null, referer)
-            for (u in found.take(12)) {
-                if (u in children) continue
-                try {
-                    if (u.contains(".m3u8", true)) {
-                        val text = Net.client.newCall(probeReq(probe, u)).execute().use { it.body?.string() ?: "" }
-                        if (Hls.isMaster(text)) {
-                            Hls.parseMaster(u, text).forEach { v ->
-                                children += v.url
-                                val q = if (v.height > 0) "${v.height}p" else "auto"
-                                val mb = if (v.bandwidth > 0) String.format(" • %.1f Mbps", v.bandwidth / 1e6) else ""
-                                opts += Option("🎬 $q$mb  (stream)", v.url, true, v.audioUrl, q)
-                            }
-                        } else if (text.contains("#EXTINF")) {
-                            opts += Option("🎬 Stream video", u, true, null, "")
-                        }
-                    } else {
-                        var size = -1L
-                        try {
-                            Net.client.newCall(probeReq(probe, u, true)).execute().use { r ->
-                                size = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: r.body?.contentLength() ?: -1
-                            }
-                        } catch (_: Exception) {}
-                        val q = Regex("(\\d{3,4})[pP]").find(u)?.groupValues?.get(1)?.let { "${it}p" } ?: ""
-                        val ext = mediaExt.find(u)?.groupValues?.get(1)?.uppercase() ?: "VIDEO"
-                        val sz = if (size > 0) " • " + DownloadTask.fmtSize(size) else ""
-                        if (size < 0 || size > 300_000) opts += Option("📼 $ext $q$sz".replace("  ", " "), u, false, null, q)
-                    }
-                } catch (_: Exception) {}
+        // priority: player data / HLS first, then direct files
+        val ordered = found.sortedBy {
+            when {
+                it.contains("get_media") -> 0
+                it.contains(".m3u8", true) -> 1
+                else -> 2
             }
-            val finalOpts = opts.distinctBy { it.url }
+        }.take(24)
+        Thread {
+            val opts = Collections.synchronizedList(ArrayList<Option>())
+            val children: MutableSet<String> = Collections.synchronizedSet(HashSet())
+            val errors = Collections.synchronizedList(ArrayList<String>())
+            val probe = DownloadTask(0, "", "", null, ua, null, referer)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+            for (u in ordered) pool.execute {
+                try {
+                    when {
+                        u.contains("get_media") -> {
+                            val body = Net.client.newCall(probeReq(probe, u)).execute().use { it.body?.string() ?: "" }
+                            val arr = org.json.JSONArray(body.trim())
+                            for (i in 0 until arr.length()) {
+                                val o = arr.getJSONObject(i)
+                                val vu = o.optString("videoUrl").takeIf { it.startsWith("http") } ?: continue
+                                val q = o.opt("quality")?.toString()?.trim('[', ']', '"')?.takeIf { it.isNotEmpty() }?.let { "${it}p" } ?: ""
+                                val hls = vu.contains(".m3u8", true) || o.optString("format") == "hls"
+                                opts += Option(if (hls) "🎬 $q (stream)" else "📼 MP4 $q", vu, hls, null, q)
+                            }
+                        }
+                        u.contains(".m3u8", true) -> {
+                            val text = try {
+                                Net.client.newCall(probeReq(probe, u)).execute().use { r ->
+                                    if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+                                    r.body?.string() ?: ""
+                                }
+                            } catch (e: Exception) { errors += (e.message ?: "error"); "" }
+                            if (Hls.isMaster(text)) {
+                                Hls.parseMaster(u, text).forEach { v ->
+                                    children += v.url
+                                    val q = if (v.height > 0) "${v.height}p" else "auto"
+                                    val mb = if (v.bandwidth > 0) String.format(" • %.1f Mbps", v.bandwidth / 1e6) else ""
+                                    opts += Option("🎬 $q$mb (stream)", v.url, true, v.audioUrl, q)
+                                }
+                            } else {
+                                val q = Regex("(\\d{3,4})[pP]").find(u)?.groupValues?.get(1)?.let { "${it}p" } ?: ""
+                                opts += Option("🎬 Stream video $q".trim(), u, true, null, q)
+                            }
+                        }
+                        else -> {
+                            var size = -1L
+                            try {
+                                Net.client.newCall(probeReq(probe, u, true)).execute().use { r ->
+                                    if (r.isSuccessful) size = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: r.body?.contentLength() ?: -1
+                                    else errors += "HTTP ${r.code}"
+                                }
+                            } catch (e: Exception) { errors += (e.message ?: "error") }
+                            val q = Regex("(\\d{3,4})[pP]").find(u)?.groupValues?.get(1)?.let { "${it}p" } ?: ""
+                            val ext = mediaExt.find(u)?.groupValues?.get(1)?.uppercase() ?: "VIDEO"
+                            val sz = if (size > 0) " • " + DownloadTask.fmtSize(size) else ""
+                            if (size < 0 || size > 1_000_000) opts += Option("📼 $ext $q$sz".replace("  ", " "), u, false, null, q)
+                        }
+                    }
+                } catch (e: Exception) { errors += (e.message ?: "error") }
+            }
+            pool.shutdown()
+            pool.awaitTermination(25, java.util.concurrent.TimeUnit.SECONDS)
+            val finalOpts = synchronized(opts) { opts.toList() }
+                .filter { !(it.label.startsWith("🎬 Stream video") && it.url in children) }
+                .distinctBy { it.url }
+                .sortedByDescending { it.quality.removeSuffix("p").toIntOrNull() ?: 0 }
             runOnUiThread {
                 dlg.dismiss()
                 if (isFinishing) return@runOnUiThread
                 if (finalOpts.isEmpty()) {
-                    toast("No downloadable video found. Play the video, then try again (DRM videos like Netflix can't be saved)")
+                    val why = errors.firstOrNull()?.let { " ($it)" } ?: ""
+                    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle("Video dorakaledu$why")
+                        .setMessage("• Video ni konchem play cheyyandi, tarvata malli try cheyyandi\n" +
+                                "• Site block ayyi unte WARP (1.1.1.1) on cheyyandi\n" +
+                                "• Netflix/Hotstar lanti DRM videos save avvavu")
+                        .setPositiveButton("OK", null).show()
                     return@runOnUiThread
                 }
                 AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
