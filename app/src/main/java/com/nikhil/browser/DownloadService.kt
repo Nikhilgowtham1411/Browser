@@ -219,7 +219,7 @@ class DownloadService : Service() {
         return b
     }
 
-    /** Downloads [start..end] into [tmp]; resumes on network errors. */
+    // Downloads byte range start-end into tmp; resumes on network errors.
     private fun segment(t: DownloadTask, url: String, tmp: File, start: Long, end: Long, useRange: Boolean): Boolean {
         var pos = start
         val buf = ByteArray(256 * 1024)

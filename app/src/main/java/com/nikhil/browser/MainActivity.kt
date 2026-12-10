@@ -130,7 +130,7 @@ class MainActivity : Activity() {
                     try {
                         val i = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
                         val fb = i.getStringExtra("browser_fallback_url")
-                        try { startActivity(i.addCategory(Intent.CATEGORY_BROWSABLE).setComponent(null).setSelector(null)) }
+                        try { i.addCategory(Intent.CATEGORY_BROWSABLE); i.component = null; i.selector = null; startActivity(i) }
                         catch (_: Exception) { if (fb != null) view.loadUrl(fb) }
                     } catch (_: Exception) {}
                     return true
