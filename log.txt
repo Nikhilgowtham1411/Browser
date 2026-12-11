@@ -1,0 +1,171 @@
+12-11 02:29:54.591   425   568 V installd: DexInv: --- END '/data/app/~~0Q-n7jpKvu2aTUTPT6ND5g==/com.nikhil.stealthbrowser-d6DiH20zUzmyu1Nfw-twUw==/base.apk' (success) ---
+12-11 02:29:54.876  1478  1478 I MediaProvider: Invalidating LocalCallingIdentity cache for package com.nikhil.stealthbrowser. Reason: package android.intent.action.PACKAGE_ADDED
+12-11 02:29:54.877   712   712 D AvrcpMediaPlayerList: Name of package changed: com.nikhil.stealthbrowser
+12-11 02:29:54.877  1493  1493 I GsaVoiceInteractionSrv: O received Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 (has extras) }
+12-11 02:29:55.387   494  2899 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.nikhil.stealthbrowser/com.nikhil.browser.MainActivity} from uid 2000
+12-11 02:29:55.456  3828  3828 W .stealthbrowse: Unexpected CPU variant for X86 using defaults: x86_64
+12-11 02:29:55.459   494   536 I ActivityManager: Start proc 3828:com.nikhil.stealthbrowser/u0a167 for pre-top-activity {com.nikhil.stealthbrowser/com.nikhil.browser.MainActivity}
+12-11 02:29:55.558  3828  3828 I .stealthbrowse: The ClassLoaderContext is a special shared library.
+12-11 02:29:55.559  3828  3828 I .stealthbrowse: The ClassLoaderContext is a special shared library.
+12-11 02:29:55.636  3828  3828 I TetheringManager: registerTetheringEventCallback:com.nikhil.stealthbrowser
+12-11 02:29:55.681   494   536 I ActivityManager: Start proc 3896:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0ai9000 for  {com.nikhil.stealthbrowser/org.chromium.content.app.SandboxedProcessService0:0}
+12-11 02:29:55.681  3828  3828 E chromium: [ERROR:filesystem_posix.cc(62)] mkdir /data/user/0/com.nikhil.stealthbrowser/cache/WebView/Crashpad: No such file or directory (2)
+12-11 02:29:55.798   494  1692 D ConnectivityService: requestNetwork for uid/pid:10167/3828 NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: com.nikhil.stealthbrowser] ]
+12-11 02:29:55.799   494   641 D UntrustedWifiNetworkFactory: got request NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: com.nikhil.stealthbrowser] ] with score 60 and providerId 3
+12-11 02:29:55.799   494   641 D WifiNetworkFactory: got request NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: com.nikhil.stealthbrowser] ] with score 60 and providerId 3
+12-11 02:29:55.799  1023  1023 D PhoneSwitcherNetworkRequstListener: got request NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: com.nikhil.stealthbrowser] ] with score 60 and providerId 3
+12-11 02:29:56.327  1128  3414 W GCM     : Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+12-11 02:29:56.381  1128  2302 W GCM     : Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+12-11 02:29:56.424  1406  3097 I ChromeSync: [Sync,SyncIntentOperation] Handling the intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 cmp=com.google.android.gms/.chimera.GmsIntentOperationService (has extras) }.
+12-11 02:29:56.425  1406  2826 I FontsPackageChangeOp: Package com.nikhil.stealthbrowser has no metadata
+12-11 02:29:56.433  1406  3097 I ChromeSync: [Persistence,AffiliationManager] One of affiliation or grouping data for android://HliE2WgFpuoQ6EzPFbW-sZtCSrvBxkQS3Q6oIUAHMCupkNzcBopdftOtjbIjLh-iuQHwospXbGGk78rttYpNCw==@com.nikhil.stealthbrowser/ was not found. Marking affiliation data as stale...
+12-11 02:29:57.117   494   534 D ArtManagerInternalImpl: /data/misc/iorapd/com.nikhil.stealthbrowser/6/com.nikhil.browser.MainActivity/compiled_traces/compiled_trace.pb doesn't exist
+12-11 02:29:57.129   494   534 I ActivityTaskManager: Displayed com.nikhil.stealthbrowser/com.nikhil.browser.MainActivity: +896ms
+12-11 02:29:58.869  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 583592(19MB) AllocSpace objects, 6(116KB) LOS objects, 49% free, 16MB/32MB, paused 17us total 176.337ms
+12-11 02:30:00.756   426  3829 I iorapd  : Perfetto TraceBuffer saved to file: /data/misc/iorapd/com.nikhil.stealthbrowser/6/com.nikhil.browser.MainActivity/raw_traces/1796956200749924920.perfetto_trace.pb
+12-11 02:30:00.766  3828  3874 I Stealth : filters ready in 5189ms: block=294091 allow=1795 popup=2733 generic=13689 sites=8783
+12-11 02:30:00.893   494   789 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 (has extras) } to com.google.android.packageinstaller/com.android.packageinstaller.PackageInstalledReceiver
+12-11 02:30:00.893   494   535 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 (has extras) } to com.google.android.gms/.games.chimera.GamesSystemBroadcastReceiverProxy
+12-11 02:30:00.893   494   535 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 (has extras) } to com.google.android.gms/.gass.chimera.PackageChangeBroadcastReceiver
+12-11 02:30:00.893   494   535 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 (has extras) } to com.google.android.gms/.chimera.GmsIntentOperationService$PersistentTrustedReceiver
+12-11 02:30:00.893   494   535 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 (has extras) } to com.google.android.googlequicksearchbox/com.google.android.apps.gsa.googlequicksearchbox.GelStubAppWatcher
+12-11 02:30:00.893   494   535 W BroadcastQueue: Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:com.nikhil.stealthbrowser flg=0x4000010 (has extras) } to com.google.android.ims/.receivers.RcsAutoStartReceiver
+12-11 02:30:01.314  3828  4968 D ProfileInstaller: Installing profile for com.nikhil.stealthbrowser
+12-11 02:30:03.794  3828  3845 I .stealthbrowse: Background young concurrent copying GC freed 222212(8891KB) AllocSpace objects, 1(20KB) LOS objects, 27% free, 23MB/32MB, paused 12us total 136.539ms
+12-11 02:30:04.519  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 183677(7134KB) AllocSpace objects, 9(180KB) LOS objects, 48% free, 25MB/49MB, paused 10us total 108.616ms
+12-11 02:30:05.153  3828  3845 I .stealthbrowse: Background young concurrent copying GC freed 495412(16MB) AllocSpace objects, 4(80KB) LOS objects, 28% free, 35MB/49MB, paused 370us total 204.546ms
+12-11 02:30:05.499  3828  3874 I Stealth : filters ready in 1951ms: block=294091 allow=1795 popup=2733 generic=13689 sites=8783
+12-11 02:30:15.642   494  2894 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=https://timesofindia.indiatimes.com/... flg=0x10000000 cmp=com.nikhil.stealthbrowser/com.nikhil.browser.MainActivity} from uid 2000
+12-11 02:30:15.658  3828  3828 I Stealth : go: https://timesofindia.indiatimes.com/
+12-11 02:30:16.865  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 704142(25MB) AllocSpace objects, 11(5508KB) LOS objects, 49% free, 22MB/45MB, paused 11us total 192.592ms
+12-11 02:30:19.151  3828  3921 D .stealthbrowse: PlayerBase::PlayerBase()
+12-11 02:30:19.151  3828  3921 D .stealthbrowse: TrackPlayerBase::TrackPlayerBase()
+12-11 02:30:19.824  3828  3921 D .stealthbrowse: PlayerBase::PlayerBase()
+12-11 02:30:19.824  3828  3921 D .stealthbrowse: TrackPlayerBase::TrackPlayerBase()
+12-11 02:30:29.838  3828  3921 D .stealthbrowse: PlayerBase::stop() from IPlayer
+12-11 02:30:45.743   494  1110 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=https://www.speedtest.net/... flg=0x10000000 cmp=com.nikhil.stealthbrowser/com.nikhil.browser.MainActivity} from uid 2000
+12-11 02:30:45.763  3828  3828 I Stealth : go: https://www.speedtest.net/
+12-11 02:31:05.832   494  1728 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=https://hlsjs.video-dev.org/... flg=0x10000000 cmp=com.nikhil.stealthbrowser/com.nikhil.browser.MainActivity} from uid 2000
+12-11 02:31:05.843  3828  3828 I Stealth : go: https://hlsjs.video-dev.org/demo/
+12-11 02:31:08.844  3828  3921 D .stealthbrowse: PlayerBase::PlayerBase()
+12-11 02:31:08.844  3828  3921 D .stealthbrowse: TrackPlayerBase::TrackPlayerBase()
+12-11 02:31:18.874  3828  3921 D .stealthbrowse: PlayerBase::stop() from IPlayer
+12-11 02:31:30.951   494  3649 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=https://cdn.kernel.org/... flg=0x10000000 cmp=com.nikhil.stealthbrowser/com.nikhil.browser.MainActivity} from uid 2000
+12-11 02:31:30.962  3828  3828 I Stealth : go: https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz
+12-11 02:31:31.325  3828  3828 I Stealth : download listener: https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz mime=application/x-xz len=147906904 cd=
+12-11 02:31:31.346  3828  3828 I Stealth : service start task=linux-6.12.tar.xz
+12-11 02:31:31.548   494   494 D NotificationService: 0|com.nikhil.stealthbrowser|1|null|10167: granting content://settings/system/notification_sound
+12-11 02:31:31.548   494   494 D NotificationService: 0|com.nikhil.stealthbrowser|1|null|10167: granting content://settings/system/notification_sound
+12-11 02:31:31.552   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:31.552   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:31.905  3828  5793 I Stealth : download start linux-6.12.tar.xz total=147906904 range=true url=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz
+12-11 02:31:32.813   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:32.813   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:33.310  3828  5793 I Stealth : speed linux-6.12.tar.xz: 14.5 MB/s 20.7 MB conn=16
+12-11 02:31:33.344   494  2897 W NotificationService: Toast already killed. pkg=com.nikhil.stealthbrowser token=android.os.BinderProxy@830e306
+12-11 02:31:33.515   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:33.515   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:34.217   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:34.218   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:34.919   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:34.919   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:35.619   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:35.619   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:36.118  3828  5793 I Stealth : speed linux-6.12.tar.xz: 18.8 MB/s 78.2 MB conn=16
+12-11 02:31:36.322   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:36.322   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:37.024   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:37.025   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:37.727   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:37.727   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:38.431   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:38.431   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:38.768   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:38.768   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:39.266  3828  5793 I Stealth : speed linux-6.12.tar.xz: 15.8 MB/s 135.0 MB conn=5
+12-11 02:31:39.468   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:39.468   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:39.919   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:39.919   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:40.621   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:40.621   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:40.803  1478  5463 I MediaProvider: Using lower FS for /storage/emulated/0/Download/Stealth/.pending-1797561100-linux-6.12.tar.xz
+12-11 02:31:40.914  1478  5463 W MediaProvider: Ignoring mutation of date_expires from com.nikhil.stealthbrowser
+12-11 02:31:40.915  1478  5463 D MediaProvider: Moving /storage/emulated/0/Download/Stealth/.pending-1797561100-linux-6.12.tar.xz to /storage/emulated/0/Download/Stealth/linux-6.12.tar.xz
+12-11 02:31:40.950  3828  5793 I Stealth : download done linux-6.12.tar.xz -> content://media/external/downloads/18
+12-11 02:31:40.992   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:40.992   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:41.011   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:41.011   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:41.151   494   494 D NotificationService: 0|com.nikhil.stealthbrowser|2001|null|10167: granting content://settings/system/notification_sound
+12-11 02:31:41.151   494   494 D NotificationService: 0|com.nikhil.stealthbrowser|2001|null|10167: granting content://settings/system/notification_sound
+12-11 02:31:41.154   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|2001|null|10167
+12-11 02:31:41.154   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|2001|null|10167
+12-11 02:31:41.154   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:31:41.154   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:38.170   494  3649 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.nikhil.stealthbrowser/com.nikhil.browser.MainActivity (has extras)} from uid 2000
+12-11 02:32:38.201  3828  3828 I Stealth : service start task=hls-test.mp4
+12-11 02:32:38.403   494   494 D NotificationService: 0|com.nikhil.stealthbrowser|1|null|10167: granting content://settings/system/notification_sound
+12-11 02:32:38.403   494   494 D NotificationService: 0|com.nikhil.stealthbrowser|1|null|10167: granting content://settings/system/notification_sound
+12-11 02:32:38.406   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:38.406   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:39.449  3828  5874 I Stealth : speed hls-test.mp4: 0 B/s 0 B conn=16
+12-11 02:32:39.656   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:39.656   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:39.711  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 67177(3912KB) AllocSpace objects, 5(4700KB) LOS objects, 36% free, 41MB/65MB, paused 24us total 158.352ms
+12-11 02:32:40.356   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:40.356   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:40.965  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 12244(16MB) AllocSpace objects, 2(6012KB) LOS objects, 32% free, 50MB/74MB, paused 15us total 197.270ms
+12-11 02:32:41.057   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:41.057   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:41.763   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:41.767   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:42.260  3828  5874 I Stealth : speed hls-test.mp4: 17.4 MB/s 49.3 MB conn=16
+12-11 02:32:42.452  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 10386(21MB) AllocSpace objects, 4(11MB) LOS objects, 31% free, 51MB/75MB, paused 51us total 181.289ms
+12-11 02:32:42.467   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:42.467   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:43.167   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:43.168   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:43.780  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 10582(17MB) AllocSpace objects, 4(11MB) LOS objects, 31% free, 51MB/75MB, paused 15us total 120.788ms
+12-11 02:32:43.871   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:43.871   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:44.572   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:44.572   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:45.069  3828  5874 I Stealth : speed hls-test.mp4: 20.6 MB/s 105.7 MB conn=16
+12-11 02:32:45.273   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:45.273   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:45.515  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 11434(25MB) AllocSpace objects, 6(17MB) LOS objects, 34% free, 45MB/69MB, paused 18us total 202.224ms
+12-11 02:32:45.976   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:45.976   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:46.051   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:46.052   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:46.115   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:46.115   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:46.815   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:46.815   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:47.518   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:47.518   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:47.970  3828  3845 I .stealthbrowse: Background concurrent copying GC freed 11315(32MB) AllocSpace objects, 44(51MB) LOS objects, 36% free, 40MB/64MB, paused 12us total 130.760ms
+12-11 02:32:47.991   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:47.992   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:48.035   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:48.035   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:48.187   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:48.187   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:53.351  1478  1520 I MediaProvider: Using lower FS for /storage/emulated/0/Download/Stealth/.pending-1797561173-hls-test.mp4
+12-11 02:32:53.446  1478  1520 W MediaProvider: Ignoring mutation of date_expires from com.nikhil.stealthbrowser
+12-11 02:32:53.447  1478  1520 D MediaProvider: Moving /storage/emulated/0/Download/Stealth/.pending-1797561173-hls-test.mp4 to /storage/emulated/0/Download/Stealth/hls-test.mp4
+12-11 02:32:53.723   494   494 D NotificationService: 0|com.nikhil.stealthbrowser|2002|null|10167: granting content://settings/system/notification_sound
+12-11 02:32:53.723   494   494 D NotificationService: 0|com.nikhil.stealthbrowser|2002|null|10167: granting content://settings/system/notification_sound
+12-11 02:32:53.726   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|2002|null|10167
+12-11 02:32:53.726   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|2002|null|10167
+12-11 02:32:53.726   689   689 D InterruptionStateProvider: No bubble up: not allowed to bubble: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:32:53.726   689   689 D InterruptionStateProvider: No heads up: unimportant notification: 0|com.nikhil.stealthbrowser|1|null|10167
+12-11 02:33:03.544  1478  5915 I MediaProvider: Using lower FS for /storage/emulated/0/Download/Stealth/hls-test.mp4
+12-11 02:33:03.546  1478  5915 I MediaProvider: Using lower FS for /storage/emulated/0/Download/Stealth/hls-test.mp4
+12-11 02:33:03.841  1478  1520 I MediaProvider: Using lower FS for /storage/emulated/0/Download/Stealth/hls-test.mp4
+12-11 02:33:03.871  1478  1520 I MediaProvider: Using lower FS for /storage/emulated/0/Download/Stealth/hls-test.mp4
+12-11 02:33:04.054  1478  1520 I MediaProvider: Using lower FS for /storage/emulated/0/Download/Stealth/hls-test.mp4
+12-11 02:33:04.087  1478  1520 W MediaProvider: Using FUSE for /storage/emulated/0/Download/Stealth/hls-test.mp4
+12-11 02:33:04.110  1478  1520 W MediaProvider: Using FUSE for /storage/emulated/0/Download/Stealth/hls-test.mp4
+12-11 02:33:04.121  1478  1520 W MediaProvider: Using FUSE for /storage/emulated/0/Download/Stealth/hls-test.mp4
