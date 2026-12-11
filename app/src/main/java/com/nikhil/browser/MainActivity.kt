@@ -130,8 +130,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val testMode = try { java.io.File(getExternalFilesDir(null), "nosecure").exists() } catch (_: Exception) { false }
-        if (!testMode) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        if (!isTestMode()) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         window.setFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         setContentView(R.layout.activity_main)
         prefs = getSharedPreferences("settings", MODE_PRIVATE)
@@ -182,7 +181,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val testHls = intent.getStringExtra("testHls")
-        if (testHls != null && java.io.File(getExternalFilesDir(null), "nosecure").exists()) {
+        if (testHls != null && isTestMode()) {
             val t = DownloadTask(Downloads.nextId(), testHls, "hls-test.mp4", null, mobileUA, null, null)
             t.hlsVideo = testHls
             DownloadService.start(this, t); return
@@ -844,6 +843,12 @@ class MainActivity : Activity() {
             toast("⚡ Downloading: ${task.fileName}")
         }
     }
+
+    @SuppressLint("PrivateApi")
+    private fun isTestMode(): Boolean = try {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+            .invoke(null, "debug.stealth.test") == "1"
+    } catch (_: Throwable) { false }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 }

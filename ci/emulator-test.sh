@@ -6,10 +6,9 @@ ACT=$PKG/com.nikhil.browser.MainActivity
 mkdir -p out
 adb install -r StealthBrowser.apk
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
-adb shell mkdir -p /sdcard/Android/data/$PKG/files
-adb shell touch /sdcard/Android/data/$PKG/files/nosecure
+adb shell setprop debug.stealth.test 1
 adb logcat -c
-shot() { adb shell screencap -p /sdcard/s.png; adb pull /sdcard/s.png "out/$1"; }
+shot() { adb exec-out screencap -p > "out/$1"; [ -s "out/$1" ] || adb emu screenrecord screenshot "out/$1"; ls -la "out/$1"; }
 open_url() { adb shell am start -n $ACT -a android.intent.action.VIEW -d "'$1'"; }
 
 adb shell am start -n $ACT
